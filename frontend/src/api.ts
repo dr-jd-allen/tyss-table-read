@@ -172,9 +172,9 @@ export const api = {
       body: JSON.stringify(patch),
     }),
 
-  uploadReferenceClip: async (profileId: string, file: File) => {
+  uploadReferenceClip: async (profileId: string, files: FileList | File[]) => {
     const fd = new FormData();
-    fd.append('file', file);
+    Array.from(files).forEach((f) => fd.append('file', f));
     const res = await fetch(`/api/cast/${profileId}/reference-clip`, {
       method: 'POST',
       body: fd,

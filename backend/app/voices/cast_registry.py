@@ -744,33 +744,59 @@ class CastRegistry:
             "reference_wav": None,
         }
 
-    def attach_reference_audio(self, profile_id: str, filename: str, raw_bytes: bytes) -> dict[str, Any]:
-        """Convert uploaded clip via ffmpeg to 24 kHz mono 16-bit PCM WAV in MEDIA_PATH/voices/."""
-        safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "_", profile_id)
-        tmp_in = self.voices_dir / f"_upload_{safe_id}_{Path(filename).name}"
-        out_wav = self.voices_dir / f"{safe_id}_ref_24k.wav"
-        tmp_in.write_bytes(raw_bytes)
-        try:
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-y",
-                    "-i",
-                    str(tmp_in),
-                    "-ac",
-                    "1",
-                    "-ar",
-                    "24000",
-                    "-sample_fmt",
-                    "s16",
-                    "-t",
-                    "30",
-                    str(out_wav),
-                ],
-                check=True,
-                capture_output=True,
-            )
-        finally:
-            tmp_in.unlink(missing_ok=True)
+    def attach_reference_audio(
+        self,
+        profile_id: str,
+        files: list[tuple[str, bytes]],
+    ) -> dict[str, Any]:
+        """
+        Convert 1 or multiple uploaded dialogue clips (e.g. short 2-4s lines from bg3-dialog-reader)
+        into a single clean 24 kHz mono 16-bit PCM WAV (with 220ms breath gaps, capped at 28s)
+        inside MEDIA_PATH/voices/.
+        """
+        import io
+        import numpy as np
+        import soundfile as sf
 
+        safe_id = re.sub(r"[^a-zA-Z0-9_-]+", "_", profile_id)
+        out_wav = self.voices_dir / f"{safe_id}_ref_24k.wav"
+        stitched_segments: list[np.ndarray] = []
+        gap = np.zeros(int(0.22 * 24000), dtype=np.float32)
+
+        for idx, (filename, raw_bytes) in enumerate(files):
+            tmp_in = self.voices_dir / f"_upload_{safe_id}_{idx}_{Path(filename).name}"
+            tmp_seg = self.voices_dir / f"_seg_{safe_id}_{idx}.wav"
+            tmp_in.write_bytes(raw_bytes)
+            try:
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-y",
+                        "-i",
+                        str(tmp_in),
+                        "-ac",
+                        "1",
+                        "-ar",
+                        "24000",
+                        "-sample_fmt",
+                        "s16",
+                        str(tmp_seg),
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
+                seg_audio, _ = sf.read(str(tmp_seg), dtype="float32", always_2d=False)
+                if len(seg_audio) > 0:
+                    if stitched_segments:
+                        stitched_segments.append(gap)
+                    stitched_segments.append(np.asarray(seg_audio, dtype=np.float32))
+            finally:
+                tmp_in.unlink(missing_ok=True)
+                tmp_seg.unlink(missing_ok=True)
+
+        if not stitched_segments:
+            raise ValueError("Could not decode any audio frames from uploaded clip(s).")
+
+        combined = np.concatenate(stitched_segments)[: int(28.0 * 24000)]
+        sf.write(str(out_wav), combined, 24000, format="WAV", subtype="PCM_16")
         return self.update_profile(profile_id, {"reference_wav": str(out_wav.name)})

@@ -99,7 +99,9 @@ def load_effective_settings() -> dict[str, Any]:
         "media_path": str(media),
         "gemini_api_key": (
             overrides.get("gemini_api_key")
+            or os.environ.get("GCS_GEMINI_API_KEY")
             or os.environ.get("GEMINI_API_KEY")
+            or os.environ.get("FIREBASE_GEMINI_API_KEY")
             or _BASE_SETTINGS.gemini_api_key
         ).strip(),
         "anthropic_api_key": (

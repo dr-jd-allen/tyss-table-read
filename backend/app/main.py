@@ -595,12 +595,22 @@ def api_update_cast_profile(profile_id: str, patch: dict[str, Any]) -> dict[str,
 
 
 @app.post("/api/cast/{profile_id}/reference-clip")
-async def api_upload_reference_clip(profile_id: str, file: UploadFile = File(...)) -> dict[str, Any]:
+async def api_upload_reference_clip(
+    profile_id: str,
+    files: list[UploadFile] = File(..., alias="file"),
+) -> dict[str, Any]:
     _, _, _, cast, _, _ = _ctx()
-    raw = await file.read()
-    if not raw:
+    collected: list[tuple[str, bytes]] = []
+    for f in files:
+        raw = await f.read()
+        if raw:
+            collected.append((f.filename or "ref.wav", raw))
+    if not collected:
         raise HTTPException(status_code=400, detail="Empty audio upload.")
-    updated = cast.attach_reference_audio(profile_id, file.filename or "ref.wav", raw)
+    try:
+        updated = cast.attach_reference_audio(profile_id, collected)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"profile": updated}
 
 

@@ -243,18 +243,21 @@ export function CastStudioModal({
               )}
 
               <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
-                <Upload size={13} /> Upload Ref Clip
+                <Upload size={13} /> Upload Ref Clip(s)
                 <input
                   type="file"
                   accept="audio/*"
+                  multiple
                   style={{ display: 'none' }}
                   onChange={async (e) => {
-                    const f = e.target.files?.[0];
-                    if (!f) return;
+                    const fl = e.target.files;
+                    if (!fl || fl.length === 0) return;
                     try {
-                      await api.uploadReferenceClip(activeProfile.id, f);
+                      await api.uploadReferenceClip(activeProfile.id, fl);
                       await onProfilesChanged();
-                      onNotify(`Converted & attached 24kHz reference WAV for ${activeProfile.display_name}`);
+                      onNotify(
+                        `Stitched & formatted ${fl.length} clip(s) into 24kHz mono WAV for ${activeProfile.display_name}`
+                      );
                     } catch (err) {
                       onNotify(`Upload error: ${(err as Error).message}`);
                     }
