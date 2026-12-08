@@ -9,25 +9,43 @@ import type {
   VaultChapterSummary,
 } from './types';
 
-async function request<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers || {}),
-    },
-    ...init,
-  });
+async function request<T>(url: string, init?: RequestInit, attempt = 0): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers || {}),
+      },
+      ...init,
+    });
+  } catch (netErr) {
+    if (attempt < 2) {
+      await new Promise((r) => setTimeout(r, 350));
+      return request<T>(url, init, attempt + 1);
+    }
+    throw netErr;
+  }
+
+  const rawText = await res.text();
   if (!res.ok) {
+    if (attempt < 2 && (res.status === 502 || res.status === 503 || res.status === 504)) {
+      await new Promise((r) => setTimeout(r, 350));
+      return request<T>(url, init, attempt + 1);
+    }
     let detail = `HTTP ${res.status}`;
-    try {
-      const data = await res.json();
-      detail = data.detail || JSON.stringify(data);
-    } catch {
-      detail = await res.text();
+    if (rawText) {
+      try {
+        const parsed = JSON.parse(rawText);
+        detail = parsed.detail || JSON.stringify(parsed);
+      } catch {
+        detail = rawText.slice(0, 240);
+      }
     }
     throw new Error(detail);
   }
-  return res.json() as Promise<T>;
+
+  return (rawText ? JSON.parse(rawText) : {}) as T;
 }
 
 export const api = {
@@ -161,10 +179,11 @@ export const api = {
       method: 'POST',
       body: fd,
     });
+    const raw = await res.text();
     if (!res.ok) {
-      throw new Error(await res.text());
+      throw new Error(raw || `HTTP ${res.status}`);
     }
-    return res.json() as Promise<{ profile: CastProfile }>;
+    return JSON.parse(raw) as { profile: CastProfile };
   },
 
   designGeminiVoice: (

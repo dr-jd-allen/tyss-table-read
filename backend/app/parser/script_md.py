@@ -26,6 +26,16 @@ HEADING_SPEAKER_RE = re.compile(r"^([A-Z][A-Z0-9'’ \-_\(\)]+?)\s*:\s*(.*)$")
 BRACKET_TAG_RE = re.compile(r"\[([^\[\]]+?)\](?:\[\])?")
 
 
+def _json_safe_meta(obj: Any) -> Any:
+    if isinstance(obj, dict):
+        return {str(k): _json_safe_meta(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_json_safe_meta(x) for x in obj]
+    if isinstance(obj, (str, int, float, bool)) or obj is None:
+        return obj
+    return str(obj)
+
+
 def parse_frontmatter(raw_md: str) -> tuple[dict[str, Any], str]:
     m = FRONTMATTER_RE.match(raw_md)
     if not m:
@@ -36,6 +46,7 @@ def parse_frontmatter(raw_md: str) -> tuple[dict[str, Any], str]:
         meta = yaml.safe_load(yaml_block) or {}
         if not isinstance(meta, dict):
             meta = {}
+        meta = _json_safe_meta(meta)
     except Exception:
         meta = {}
     return meta, body

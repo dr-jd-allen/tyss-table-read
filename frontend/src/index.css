@@ -713,8 +713,8 @@ dialog::backdrop {
 
 .field-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 14px;
 }
 
 .field-label {
@@ -724,10 +724,13 @@ dialog::backdrop {
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--text-secondary);
+  min-width: 0;
 }
 
 .text-input,
 .select-input {
+  width: 100%;
+  min-width: 0;
   font-family: var(--font-sans);
   font-size: 0.84rem;
   padding: 7px 10px;
