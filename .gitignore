@@ -1,0 +1,20 @@
+# Virtual environments & dependencies
+.venv/
+venv/
+__pycache__/
+*.pyc
+node_modules/
+frontend/dist/
+
+# Machine-local secrets & paths
+.env
+.env.local
+
+# Heavy media & model weights (always live in MEDIA_PATH outside git/vault)
+*.wav
+*.mp3
+*.flac
+*.onnx
+*.bin
+.DS_Store
+Thumbs.db
