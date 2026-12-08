@@ -172,12 +172,12 @@ export function CastStudioModal({
               </datalist>
             </label>
 
-            <label className="field-label">
-              <span>OpenAI Voice / BandLab Stem Tier</span>
-              <div style={{ display: 'flex', gap: 6 }}>
+            <div className="field-label">
+              <span>OpenAI Voice &amp; BandLab Stem Tier</span>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
                 <select
                   className="select-input"
-                  style={{ flex: 1 }}
+                  aria-label="OpenAI Voice"
                   value={activeProfile.master_voice.openai_voice || 'fable'}
                   onChange={(e) => void handleUpdateMaster({ openai_voice: e.target.value })}
                 >
@@ -189,6 +189,7 @@ export function CastStudioModal({
                 </select>
                 <select
                   className="select-input"
+                  aria-label="BandLab Stem Tier"
                   value={activeProfile.tier}
                   onChange={async (e) => {
                     await api.updateCast(activeProfile.id, {
@@ -202,7 +203,7 @@ export function CastStudioModal({
                   <option value="minor_npc">Grouped Minor NPC</option>
                 </select>
               </div>
-            </label>
+            </div>
           </div>
 
           <label className="field-label">
