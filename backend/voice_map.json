@@ -1,0 +1,25 @@
+{
+  "Astarion": {
+    "ast_poised_baseline": ["poised", "guarded vigilance"],
+    "ast_honeyed_entreaty": ["honeyed urgency", "honeyed entreaty", "urgent plea"],
+    "ast_velvet_menace": ["velvet menace", "velvety menace", "quiet intimidation", "menacing whisper"],
+    "ast_sardonic_deflection": ["sardonic", "sardonically", "wry amusement", "sardonic deflection"],
+    "ast_unmasked_trauma": ["unmasked trauma", "acute shame", "traumatized"],
+    "ast_bitter_cynicism": ["bitter cynicism", "bitterly", "resentful"]
+  },
+  "Shadowheart": {
+    "sh_guarded_neutral": ["guarded neutrality", "guarded neutral"],
+    "sh_cool_menace": ["cool menace", "cool edged with menace", "controlled menace", "clipped warning"],
+    "sh_defensive_sarcasm": ["defensive sarcasm", "prickly", "deflecting sarcastically"],
+    "sh_hushed_vigilance": ["hushed vigilance", "conspiratorial", "whispered warning"],
+    "sh_reluctant_warmth": ["reluctant warmth", "reluctant tenderness", "grateful"],
+    "sh_acute_distress": ["acute distress", "throat shock", "cry of pain"]
+  },
+  "Lae'zel": {
+    "lae_martial_protocol": ["martial protocol", "doctrinal precision"],
+    "lae_imperious_threat": ["icy clinical threat", "clinical menace", "cold monotone"],
+    "lae_wry_contempt": ["wry contempt", "grudging respect"],
+    "lae_existential_urgency": ["existential urgency", "cage urgency", "frantic urgency"],
+    "lae_low_intimate": ["low intimate", "low register intimacy", "intimate"]
+  }
+}
