@@ -59,12 +59,22 @@ class RoutingPolicyStore:
             if not self.file_path.exists():
                 cfg = RoutingPolicyConfig()
                 self.save(cfg)
-                return cfg
-            try:
-                raw = json.loads(self.file_path.read_text(encoding="utf-8"))
-                return RoutingPolicyConfig(**raw)
-            except Exception:
-                return RoutingPolicyConfig()
+            else:
+                try:
+                    raw = json.loads(self.file_path.read_text(encoding="utf-8"))
+                    cfg = RoutingPolicyConfig(**raw)
+                except Exception:
+                    cfg = RoutingPolicyConfig()
+            exp_file = self.media_path / "project" / "expanded_affect_prototypes.json"
+            if exp_file.exists():
+                try:
+                    exp_raw = json.loads(exp_file.read_text(encoding="utf-8"))
+                    for pid in exp_raw.get("low_register_prototype_ids", []):
+                        if pid and pid not in cfg.low_register_prototype_ids:
+                            cfg.low_register_prototype_ids.append(pid)
+                except Exception:
+                    pass
+            return cfg
 
     def save(self, cfg: RoutingPolicyConfig) -> RoutingPolicyConfig:
         with _ROUTING_LOCK:

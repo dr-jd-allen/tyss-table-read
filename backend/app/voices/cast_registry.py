@@ -1307,6 +1307,7 @@ class CastRegistry:
                     resolved["display_name"] = f"{p['display_name']} — {v['label']}"
                     resolved["master_voice"] = {
                         **p["master_voice"],
+                        "provider": v.get("provider", p["master_voice"].get("provider", "qwen_clone")),
                         "voice_id": v.get("voice_id", p["master_voice"]["voice_id"]),
                         "preferred_clip_id": v.get("preferred_clip_id", ""),
                         "gemini_voice": v.get("gemini_voice", p["master_voice"].get("gemini_voice", "Aoede")),

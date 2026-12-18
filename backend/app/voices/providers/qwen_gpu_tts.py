@@ -348,6 +348,22 @@ def compute_character_spk_centroid(wav_paths: list[Path]) -> Any:
         return centroid
 
 
+def _match_chunk_active_rms(seg_wav: np.ndarray, target_rms: float) -> tuple[np.ndarray, float]:
+    """
+    Keep intra-paragraph speech chunks matched in gated active vocal RMS (±2.8 dB clamp)
+    so multi-sentence paragraphs never jump in apparent mic distance or loudness mid-thought.
+    """
+    abs_s = np.abs(seg_wav)
+    voiced = seg_wav[abs_s > 0.012]
+    cur_rms = float(np.sqrt(np.mean(voiced**2))) if len(voiced) > 200 else float(np.sqrt(np.mean(seg_wav**2)))
+    if cur_rms <= 1e-6:
+        return seg_wav, target_rms
+    if target_rms <= 0.0:
+        return seg_wav, cur_rms
+    ratio = float(np.clip(target_rms / cur_rms, 0.72, 1.38))
+    return np.clip(seg_wav * ratio, -0.98, 0.98).astype(np.float32), target_rms
+
+
 def synthesize_qwen_clone_experimental(
     spoken_with_tags: str,
     clean_text: str,
@@ -383,6 +399,7 @@ def synthesize_qwen_clone_experimental(
     chunks: list[np.ndarray] = []
     sr = 24000
     speech_chunk_count = 0
+    anchor_chunk_rms = 0.0
 
     with _MODEL_LOCK:
         base = _get_base_model()
@@ -437,6 +454,8 @@ def synthesize_qwen_clone_experimental(
             )
             if wavs and len(wavs[0]) > 0:
                 seg_wav = np.asarray(wavs[0], dtype=np.float32)
+                if segmenter_mode != "legacy_165":
+                    seg_wav, anchor_chunk_rms = _match_chunk_active_rms(seg_wav, anchor_chunk_rms)
                 fade_ms = 0.006 if segmenter_mode == "legacy_165" else 0.016
                 fade_n = min(int(fade_ms * sr), len(seg_wav) // 4)
                 if fade_n > 2:
@@ -495,6 +514,10 @@ def synthesize_qwen_clone(
     chunks: list[np.ndarray] = []
     sr = 24000
     mode_tag = "xvec"
+    anchor_chunk_rms = 0.0
+    is_narr_ref = "narrator" in reference_wav_path.name.lower()
+    eff_temp = min(temperature, 0.62) if is_narr_ref else temperature
+    eff_top_p = 0.86 if is_narr_ref else 0.90
 
     with _MODEL_LOCK:
         base = _get_base_model()
@@ -502,10 +525,10 @@ def synthesize_qwen_clone(
             base, reference_wav_path, reference_transcript, prefer_icl=prefer_icl
         )
 
-        for kind, val in segments:
+        for seg_idx, (kind, val) in enumerate(segments):
             if kind == "pause":
-                dur_map = {"long": 0.62, "medium": 0.38, "short": 0.20, "sentence": 0.24}
-                chunks.append(np.zeros(int(dur_map.get(val, 0.30) * sr), dtype=np.float32))
+                dur_map = {"long": 0.60, "medium": 0.36, "short": 0.20, "sentence": 0.22, "clause_breath": 0.14}
+                chunks.append(_build_room_pause(dur_map.get(val, 0.24), sr, dither_seed=42 + seg_idx))
                 continue
 
             est_tokens = _estimate_12hz_max_tokens(val)
@@ -514,16 +537,18 @@ def synthesize_qwen_clone(
                 language="English",
                 voice_clone_prompt=prompt_items,
                 non_streaming_mode=True,
-                temperature=temperature,
-                top_p=0.90,
+                temperature=eff_temp,
+                subtalker_temperature=0.72 if is_narr_ref else 0.84,
+                top_p=eff_top_p,
                 repetition_penalty=1.08,
                 max_new_tokens=est_tokens,
             )
             if wavs and len(wavs[0]) > 0:
                 seg_wav = np.asarray(wavs[0], dtype=np.float32)
-                fade_n = min(int(0.006 * sr), len(seg_wav) // 4)
+                seg_wav, anchor_chunk_rms = _match_chunk_active_rms(seg_wav, anchor_chunk_rms)
+                fade_n = min(int(0.014 * sr), len(seg_wav) // 4)
                 if fade_n > 2:
-                    ramp = np.linspace(0.0, 1.0, fade_n, dtype=np.float32)
+                    ramp = 0.5 * (1.0 - np.cos(np.linspace(0.0, np.pi, fade_n, dtype=np.float32)))
                     seg_wav[:fade_n] *= ramp
                     seg_wav[-fade_n:] *= ramp[::-1]
                 chunks.append(seg_wav)

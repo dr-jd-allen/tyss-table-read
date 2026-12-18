@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -469,10 +470,37 @@ PILOT_PROTOTYPES: dict[str, list[AffectivePrototype]] = {
 }
 
 
-def hydrate_pilot_prototypes(media_path: Path) -> dict[str, list[AffectivePrototype]]:
+def load_expanded_prototypes(media_path: Path) -> dict[str, list[AffectivePrototype]]:
+    exp_file = media_path / "project" / "expanded_affect_prototypes.json"
+    if not exp_file.exists():
+        return {}
+    try:
+        raw = json.loads(exp_file.read_text(encoding="utf-8"))
+        out: dict[str, list[AffectivePrototype]] = {}
+        for cid, plist in raw.get("prototypes_by_character", {}).items():
+            out[cid] = [AffectivePrototype(**p) for p in plist]
+        return out
+    except Exception:
+        return {}
+
+
+def hydrate_pilot_prototypes(media_path: Path, include_expanded: bool = True) -> dict[str, list[AffectivePrototype]]:
     cb = ClipBank(media_path)
+    merged_source: dict[str, list[AffectivePrototype]] = {
+        cid: list(plist) for cid, plist in PILOT_PROTOTYPES.items()
+    }
+    if include_expanded:
+        expanded = load_expanded_prototypes(media_path)
+        for cid, exp_list in expanded.items():
+            cur = merged_source.setdefault(cid, [])
+            existing_ids = {p.prototype_id for p in cur}
+            for ep in exp_list:
+                if ep.prototype_id not in existing_ids:
+                    cur.append(ep)
+                    existing_ids.add(ep.prototype_id)
+
     out: dict[str, list[AffectivePrototype]] = {}
-    for cid, plist in PILOT_PROTOTYPES.items():
+    for cid, plist in merged_source.items():
         hydrated_list: list[AffectivePrototype] = []
         for proto in plist:
             clip = cb.get_clip_by_id(proto.clip_id)
@@ -492,7 +520,8 @@ def get_held_out_calibration_clips(media_path: Path, character_id: str) -> list[
     """
     cb = ClipBank(media_path)
     all_clips = cb.get_clips_for_character(character_id)
-    proto_clip_ids = {p.clip_id for p in PILOT_PROTOTYPES.get(character_id, [])}
+    all_protos = hydrate_pilot_prototypes(media_path, include_expanded=True)
+    proto_clip_ids = {p.clip_id for p in all_protos.get(character_id, [])}
     held_out = []
     for c in all_clips:
         if c["clip_id"] in proto_clip_ids:

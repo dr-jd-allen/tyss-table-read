@@ -24,7 +24,7 @@ interface CastStudioModalProps {
   openaiVoices: string[];
   elevenlabsVoices?: ElevenLabsVoiceItem[];
   modelCatalogs?: Record<string, ProviderModelItem[]>;
-  initialTab?: 'cast' | 'auditions' | 'shootout';
+  initialTab?: 'cast' | 'auditions' | 'shootout' | 'bg3_vault';
   sampleLine?: string;
   onProfilesChanged: () => Promise<void>;
   onNotify: (msg: string) => void;
@@ -141,11 +141,32 @@ export function CastStudioModal({
   onProfilesChanged,
   onNotify,
 }: CastStudioModalProps) {
-  const [tab, setTab] = useState<'cast' | 'shootout' | 'auditions'>(
+  const [tab, setTab] = useState<'cast' | 'shootout' | 'auditions' | 'bg3_vault'>(
     initialTab === 'auditions' ? 'shootout' : initialTab
   );
   const [selectedId, setSelectedId] = useState<string>(profiles[0]?.id || 'skye');
   const [auditionGallery, setAuditionGallery] = useState<AuditionGalleryEntry[]>([]);
+
+  const [bg3Status, setBg3Status] = useState<{
+    available: boolean;
+    presets?: string[];
+    characters: Array<{ character_id: string; display_name: string; gender: string }>;
+  } | null>(null);
+  const [bg3CharId, setBg3CharId] = useState<string>('astarion');
+  const [bg3Preset, setBg3Preset] = useState<string>('poised_conversational');
+  const [bg3Query, setBg3Query] = useState<string>('');
+  const [bg3Busy, setBg3Busy] = useState<boolean>(false);
+  const [bg3ImportingWem, setBg3ImportingWem] = useState<string | null>(null);
+  const [bg3Lines, setBg3Lines] = useState<
+    Array<{
+      uuid: string;
+      transcript: string;
+      wem_filename: string;
+      larian_context: string;
+      word_count: number;
+      score: number;
+    }>
+  >([]);
 
   const [previewText, setPreviewText] = useState<string>('');
   const [previewStyle, setPreviewStyle] = useState<string>('in-character, expressive dark-fantasy delivery');
@@ -241,8 +262,34 @@ export function CastStudioModal({
     if (open) {
       setTab(initialTab === 'auditions' ? 'shootout' : initialTab);
       void api.getAuditions().then((res) => setAuditionGallery(res.entries || []));
+      void api
+        .getBg3Status()
+        .then((st) => setBg3Status(st))
+        .catch(() => setBg3Status({ available: false, characters: [] }));
     }
   }, [open, initialTab]);
+
+  const runBg3Search = async (overrideChar?: string, overridePreset?: string, overrideQ?: string) => {
+    const cid = overrideChar ?? bg3CharId;
+    const pr = overridePreset ?? bg3Preset;
+    const q = overrideQ ?? bg3Query;
+    setBg3Busy(true);
+    try {
+      const res = await api.searchBg3Lines({
+        character_id: cid,
+        affect_preset: pr,
+        query: q,
+        min_words: 6,
+        max_words: 32,
+        limit: 36,
+      });
+      setBg3Lines(res.lines || []);
+    } catch (err) {
+      onNotify(`BG3 search failed: ${(err as Error).message}`);
+    } finally {
+      setBg3Busy(false);
+    }
+  };
 
   useEffect(() => {
     if (activeProfile) {
@@ -355,6 +402,21 @@ export function CastStudioModal({
             onClick={() => setTab('auditions')}
           >
             3. Local GPU Reference Pack ({auditionGallery.length})
+          </button>
+          <button
+            type="button"
+            className={tab === 'bg3_vault' ? 'is-selected' : ''}
+            onClick={() => {
+              setTab('bg3_vault');
+              const matchBg3 = bg3Status?.characters.find((c) => c.character_id === activeProfile?.id);
+              const nextCid = matchBg3 ? matchBg3.character_id : bg3CharId;
+              if (matchBg3 && nextCid !== bg3CharId) setBg3CharId(nextCid);
+              if (bg3Lines.length === 0 && bg3Status?.available) {
+                void runBg3Search(nextCid, bg3Preset, bg3Query);
+              }
+            }}
+          >
+            4. BG3 Game Audio Vault (128k Lines)
           </button>
         </div>
 
@@ -1449,6 +1511,155 @@ export function CastStudioModal({
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* TAB 4: BALDUR'S GATE 3 GAME AUDIO VAULT DISCOVERY & LOSSLESS IMPORT */}
+      {tab === 'bg3_vault' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div
+            style={{
+              background: 'var(--bg-elevated)',
+              border: '1px solid var(--border-strong)',
+              borderRadius: 'var(--radius-md)',
+              padding: '12px 14px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 10,
+            }}
+          >
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              <strong>BG3 Dialogue Reader + Voice.pak Direct Studio Extractor:</strong> Search 128,207 voiced Larian
+              studio recordings across 28 characters by affective state or keyword, audition lossless 24 kHz WAVs in
+              &lt;50 ms, and import into <strong>{activeProfile?.display_name || bg3CharId}</strong>&rsquo;s ClipBank.
+            </div>
+            {bg3Status && !bg3Status.available ? (
+              <div style={{ color: 'var(--cinnabar)', fontSize: '0.8rem' }}>
+                BG3 Voice.pak / bg3dialogreader not detected on this host. Set BG3_DATA_PATH if installed in a custom
+                directory.
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.1fr 1.4fr auto', gap: 8, alignItems: 'end' }}>
+                <label className="field-label">
+                  <span>BG3 Source Speaker</span>
+                  <select
+                    className="select-input"
+                    value={bg3CharId}
+                    onChange={(e) => {
+                      setBg3CharId(e.target.value);
+                      void runBg3Search(e.target.value, bg3Preset, bg3Query);
+                    }}
+                  >
+                    {(bg3Status?.characters || []).map((c) => (
+                      <option key={c.character_id} value={c.character_id}>
+                        {c.display_name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field-label">
+                  <span>Affective State Preset</span>
+                  <select
+                    className="select-input"
+                    value={bg3Preset}
+                    onChange={(e) => {
+                      setBg3Preset(e.target.value);
+                      void runBg3Search(bg3CharId, e.target.value, bg3Query);
+                    }}
+                  >
+                    <option value="">All Lines (Any Affect)</option>
+                    {(bg3Status?.presets || []).map((pr) => (
+                      <option key={pr} value={pr}>
+                        {pr.replace(/_/g, ' ')}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="field-label">
+                  <span>Dialogue / Context Keyword</span>
+                  <input
+                    type="text"
+                    className="text-input"
+                    placeholder="e.g., Cazador, nights, afraid, darling..."
+                    value={bg3Query}
+                    onChange={(e) => setBg3Query(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void runBg3Search();
+                    }}
+                  />
+                </label>
+                <button type="button" className="btn btn-primary" disabled={bg3Busy} onClick={() => void runBg3Search()}>
+                  {bg3Busy ? 'Searching…' : 'Search Vault'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 440, overflowY: 'auto' }}>
+            {bg3Lines.map((ln) => (
+              <div
+                key={ln.wem_filename}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  padding: '10px 12px',
+                  background: 'var(--bg-elevated)',
+                  border: '1px solid var(--border-hairline)',
+                  borderRadius: 'var(--radius-sm)',
+                }}
+              >
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontFamily: 'var(--font-serif)', fontSize: '0.92rem' }}>&ldquo;{ln.transcript}&rdquo;</div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 3 }}>
+                    <code>{ln.wem_filename.slice(-20)}</code> · {ln.word_count} words
+                    {ln.larian_context ? ` · Larian Note: ${ln.larian_context}` : ''}
+                  </div>
+                </div>
+                <div className="control-row">
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => playWavUrl(`/api/bg3/preview?wem_filename=${encodeURIComponent(ln.wem_filename)}`)}
+                  >
+                    <Play size={12} /> Audition
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-verdigris"
+                    disabled={bg3ImportingWem === ln.wem_filename}
+                    onClick={async () => {
+                      setBg3ImportingWem(ln.wem_filename);
+                      try {
+                        const destId = activeProfile?.id || bg3CharId;
+                        const res = await api.importBg3Clip({
+                          character_id: bg3CharId,
+                          target_profile_id: destId,
+                          wem_filename: ln.wem_filename,
+                          transcript: ln.transcript,
+                          mood_tags: bg3Preset ? [bg3Preset] : ['conversational'],
+                        });
+                        await onProfilesChanged();
+                        onNotify(`Imported "${res.clip.label}" into ${destId} ClipBank!`);
+                      } catch (err) {
+                        onNotify(`Import failed: ${(err as Error).message}`);
+                      } finally {
+                        setBg3ImportingWem(null);
+                      }
+                    }}
+                  >
+                    <Plus size={12} /> Import to {activeProfile?.display_name || bg3CharId}
+                  </button>
+                </div>
+              </div>
+            ))}
+            {!bg3Busy && bg3Lines.length === 0 && bg3Status?.available && (
+              <div style={{ padding: 18, textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' }}>
+                Click <strong>Search Vault</strong> above to browse voiced Larian studio lines.
+              </div>
+            )}
+          </div>
         </div>
       )}
     </ModalDialog>

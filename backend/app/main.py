@@ -40,6 +40,8 @@ from app.parser.script_md import (
     parse_script_markdown,
     serialize_turns_to_markdown,
 )
+from app.director.literary_editor import audit_chapter_repetition_and_echoes, propose_llm_ear_first_revisions
+from app.voices.bg3_archive import BG3VoiceArchive
 from app.voices.cast_registry import CastRegistry
 from app.voices.clip_bank import ClipBank
 from app.voices.lexicon import PronunciationLexicon
@@ -1571,16 +1573,15 @@ def api_regenerate_director_utterance(slug: str, utterance_id: str, payload: dic
     target["routing_plan"] = rp
 
     from app.affect.metrics import calibrate_held_out_speaker_spaces
-    from app.affect.prototypes import PILOT_PROTOTYPES
 
     prototypes_by_char = hydrate_pilot_prototypes(media)
     cid = target["character_id"]
     calibrations, held_out_centroids = (
-        calibrate_held_out_speaker_spaces(media, [cid]) if cid in PILOT_PROTOTYPES else ({}, {})
+        calibrate_held_out_speaker_spaces(media, [cid]) if cid in prototypes_by_char else ({}, {})
     )
     qwen_centroids: dict[str, Any] = (
         build_pitch_filtered_qwen_centroids(media, [cid])
-        if cid in PILOT_PROTOTYPES and rp.get("engine") == "qwen_clone"
+        if cid in prototypes_by_char and rp.get("engine") == "qwen_clone"
         else {}
     )
 
@@ -1649,3 +1650,114 @@ def api_record_director_telemetry(slug: str, payload: dict[str, Any]) -> dict[st
     recompute_director_telemetry(doc)
     saved = d_store.save(doc)
     return {"telemetry": saved["telemetry"]}
+
+
+# --- BG3 Game Audio Vault Discovery & Lossless Studio Extraction ---
+
+
+@app.get("/api/bg3/status")
+def api_bg3_status() -> dict[str, Any]:
+    _, _, media, _, _, _ = _ctx()
+    return BG3VoiceArchive(media).get_status()
+
+
+class BG3SearchReq(BaseModel):
+    character_id: str
+    query: str = ""
+    affect_preset: str = ""
+    min_words: int = 6
+    max_words: int = 34
+    limit: int = 40
+
+
+@app.post("/api/bg3/search")
+def api_bg3_search(req: BG3SearchReq) -> dict[str, Any]:
+    _, _, media, _, _, _ = _ctx()
+    arc = BG3VoiceArchive(media)
+    if not arc.available:
+        raise HTTPException(status_code=400, detail="BG3 Voice.pak / bg3dialogreader not detected on this host.")
+    lines = arc.search_lines(
+        character_id=req.character_id,
+        query=req.query,
+        affect_preset=req.affect_preset,
+        min_words=req.min_words,
+        max_words=req.max_words,
+        limit=req.limit,
+    )
+    return {"lines": lines, "count": len(lines)}
+
+
+@app.get("/api/bg3/preview")
+def api_bg3_preview(wem_filename: str = Query(...)) -> FileResponse:
+    _, _, media, _, _, _ = _ctx()
+    arc = BG3VoiceArchive(media)
+    if not arc.available:
+        raise HTTPException(status_code=400, detail="BG3 Voice.pak not available.")
+    safe_stem = Path(wem_filename).stem
+    preview_wav = (media / "cache" / "bg3_preview" / f"{safe_stem}.wav").resolve()
+    if not preview_wav.exists():
+        try:
+            arc.extract_wem_to_wav_24k(Path(wem_filename).name, preview_wav)
+        except Exception as exc:
+            raise HTTPException(status_code=404, detail=f"Failed to decode {wem_filename}: {exc}") from exc
+    return FileResponse(preview_wav, media_type="audio/wav")
+
+
+class BG3ImportReq(BaseModel):
+    character_id: str
+    target_profile_id: str | None = None
+    wem_filename: str
+    transcript: str
+    mood_tags: list[str] | None = None
+
+
+@app.post("/api/bg3/import")
+def api_bg3_import(req: BG3ImportReq) -> dict[str, Any]:
+    _, _, media, _, _, _ = _ctx()
+    arc = BG3VoiceArchive(media)
+    if not arc.available:
+        raise HTTPException(status_code=400, detail="BG3 Voice.pak not available.")
+    dest_char = (req.target_profile_id or req.character_id).strip()
+    try:
+        entry = arc.import_into_clip_bank(
+            character_id=dest_char,
+            wem_filename=Path(req.wem_filename).name,
+            transcript=req.transcript,
+            mood_tags=req.mood_tags,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"clip": entry}
+
+
+# --- Frontier LLM Literary Clarity & Anti-Repetition Workbench ---
+
+
+class EditorialAuditReq(BaseModel):
+    turns: list[dict[str, Any]]
+    echo_window_words: int = 60
+
+
+@app.post("/api/editorial/audit")
+def api_editorial_audit(req: EditorialAuditReq) -> dict[str, Any]:
+    return audit_chapter_repetition_and_echoes(req.turns, echo_window_words=req.echo_window_words)
+
+
+class EditorialPolishReq(BaseModel):
+    turns: list[dict[str, Any]]
+    llm_model: str = "gemini-3.8-flash"
+    max_suggestions: int = 16
+
+
+@app.post("/api/editorial/polish")
+def api_editorial_polish(req: EditorialPolishReq) -> dict[str, Any]:
+    settings, _, _, _, _, _ = _ctx()
+    try:
+        return propose_llm_ear_first_revisions(
+            turns=req.turns,
+            settings=settings,
+            llm_model=req.llm_model,
+            max_suggestions=req.max_suggestions,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

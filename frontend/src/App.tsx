@@ -21,6 +21,7 @@ import { ExperimentLabModal } from './components/ExperimentLabModal';
 import { ExportModal, SettingsModal } from './components/ExportAndSettingsModals';
 import { InterjectionWorkbench } from './components/InterjectionWorkbench';
 import { LexiconModal } from './components/LexiconModal';
+import { LiteraryPolishModal } from './components/LiteraryPolishModal';
 import { MultiTrackTimeline } from './components/MultiTrackTimeline';
 import { ProseConverterView } from './components/ProseConverterView';
 import { TableReadDirector } from './components/TableReadDirector';
@@ -70,6 +71,7 @@ export default function App() {
   const [lexiconOpen, setLexiconOpen] = useState<boolean>(false);
   const [expLabOpen, setExpLabOpen] = useState<boolean>(false);
   const [directorBenchOpen, setDirectorBenchOpen] = useState<boolean>(false);
+  const [polishOpen, setPolishOpen] = useState<boolean>(false);
   const [exportOpen, setExportOpen] = useState<boolean>(false);
   const [settingsOpen, setSettingsOpen] = useState<boolean>(false);
   const [lastExport, setLastExport] = useState<ExportManifest | null>(null);
@@ -205,6 +207,16 @@ export default function App() {
             title="Open Phase 2 Scoped Director's Script, Exception-First QC Queue & Telemetry"
           >
             <Clapperboard size={13} /> Director
+          </button>
+          <button
+            id="btn-open-literary-polish"
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setPolishOpen(true)}
+            disabled={!activeChapter?.turns || activeChapter.turns.length === 0}
+            title="Open Non-Destructive Frontier LLM Literary Clarity & Anti-Repetition Workbench"
+          >
+            <Feather size={13} /> Polish
           </button>
           <button
             id="btn-open-exp-lab"
@@ -658,6 +670,27 @@ export default function App() {
       <DirectorBenchModal
         open={directorBenchOpen}
         onClose={() => setDirectorBenchOpen(false)}
+        onNotify={notify}
+      />
+
+      <LiteraryPolishModal
+        open={polishOpen}
+        onClose={() => setPolishOpen(false)}
+        chapterTitle={activeChapter?.title || activeChapter?.filename || 'Chapter'}
+        turns={activeChapter?.turns || []}
+        onApplyTurnEdit={(turnIndex, newText) => {
+          setActiveChapter((prev) => {
+            if (!prev || !prev.turns) return prev;
+            const nextTurns = prev.turns.map((t) =>
+              t.index === turnIndex ? { ...t, clean_text: newText, spoken_with_tags: newText } : t
+            );
+            return { ...prev, turns: nextTurns };
+          });
+        }}
+        onJumpToTurn={(turnIdx) => {
+          setFocusTurnIndex(turnIdx);
+          setStudioStage('director');
+        }}
         onNotify={notify}
       />
 

@@ -186,13 +186,94 @@ def apply_pitch_shift_formant_preserved(
         return out
 
 
+def apply_youth_anti_chipmunk_filter(
+    samples: np.ndarray,
+    sr: int = TARGET_SR,
+    speaker: str = "",
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """
+    Anti-chipmunk vocal warmth & F0 ceiling filter for youthful character variants
+    (e.g., JENEVELLE (YOUNG), WYLL (AGE 10), WYLL (AGE 17), SKYE (CHILD), SKYE (AGE 16), KAGHA (YOUNG)).
+    Prevents inhumanly tiny 'Minnie Mouse' harmonics via:
+      1) Natural human age/sex F0 ceiling enforcement (formant-preserved downward shift if exceeded)
+      2) Warm 2nd-order zero-phase Butterworth low-pass filter (5.8-6.4 kHz)
+      3) Gentle -3.0 dB high-mid presence taming above 3.4 kHz
+    """
+    spk = (speaker or "").upper().strip()
+    is_youth = any(tok in spk for tok in ("(YOUNG)", "(CHILD)", "(AGE ", "YOUNG ", "CHILD "))
+    if not is_youth or len(samples) < int(0.15 * sr):
+        return samples.astype(np.float32), {"youth_filter_applied": False}
+
+    # Determine realistic human fundamental frequency ceiling & warm low-pass cutoff
+    if "AGE 17" in spk or ("WYLL" in spk and "10" not in spk and "CHILD" not in spk):
+        f0_ceiling_hz = 154.0
+        f0_target_hz = 138.0
+        lp_cutoff_hz = 6200.0
+    elif "WYLL" in spk or "AGE 10" in spk:
+        f0_ceiling_hz = 226.0
+        f0_target_hz = 214.0
+        lp_cutoff_hz = 5800.0
+    elif "AGE 16" in spk:
+        f0_ceiling_hz = 228.0
+        f0_target_hz = 216.0
+        lp_cutoff_hz = 6400.0
+    else:
+        # Pre-teen / 12yo girls & children (e.g. JENEVELLE (YOUNG), SKYE (CHILD), KAGHA (YOUNG))
+        f0_ceiling_hz = 246.0
+        f0_target_hz = 232.0
+        lp_cutoff_hz = 5900.0
+
+    out = samples.astype(np.float32)
+    measured_f0 = 0.0
+    auto_shift_st = 0.0
+    try:
+        import librosa
+
+        f0 = librosa.yin(out, fmin=75.0, fmax=520.0, sr=sr, frame_length=1024, hop_length=256)
+        rms = librosa.feature.rms(y=out, frame_length=1024, hop_length=256)[0]
+        n_f = min(len(f0), len(rms))
+        if n_f > 6:
+            thr = max(float(np.percentile(rms[:n_f], 35)), 0.008)
+            voiced = f0[:n_f][(rms[:n_f] >= thr) & (f0[:n_f] > 80.0) & (f0[:n_f] < 500.0)]
+            if len(voiced) >= 6:
+                measured_f0 = float(np.median(voiced))
+                if measured_f0 > f0_ceiling_hz:
+                    # Shift down into natural human youth F0 range without collapsing vocal tract size
+                    raw_st = 12.0 * math.log2(f0_target_hz / measured_f0)
+                    auto_shift_st = max(-9.0, min(-0.4, raw_st))
+                    out = apply_pitch_shift_formant_preserved(out, sr=sr, pitch_semitones=auto_shift_st)
+    except Exception:
+        pass
+
+    # Apply warm zero-phase Butterworth low-pass + gentle high-mid presence softening (>3.4 kHz)
+    try:
+        from scipy.signal import butter, sosfiltfilt
+
+        sos_lp = butter(2, lp_cutoff_hz, btype="low", fs=sr, output="sos")
+        lp_sig = sosfiltfilt(sos_lp, out).astype(np.float32)
+        # Tame brittle 3.4-6.0 kHz 'tiny voice' pinch by blending a 3.3 kHz warm body layer (28% wet)
+        sos_warm = butter(2, 3300.0, btype="low", fs=sr, output="sos")
+        warm_body = sosfiltfilt(sos_warm, lp_sig).astype(np.float32)
+        out = (0.72 * lp_sig + 0.28 * warm_body).astype(np.float32)
+    except Exception:
+        pass
+
+    return out, {
+        "youth_filter_applied": True,
+        "pre_filter_f0_hz": round(measured_f0, 1),
+        "auto_pitch_clamp_semitones": round(auto_shift_st, 2),
+        "lowpass_cutoff_hz": lp_cutoff_hz,
+    }
+
+
 def process_raw_tts_wav(
     raw_wav_bytes: bytes,
     output_wav_path: Path,
     pitch_semitones: float = 0.0,
     tempo_multiplier: float = 1.0,
+    speaker: str = "",
 ) -> dict[str, Any]:
-    """Decode raw provider WAV, trim dead air, resample to 24kHz mono, apply optional formant-preserved pitch/tempo, normalize to -18 LUFS, and write PCM_16 WAV."""
+    """Decode raw provider WAV, trim dead air, resample to 24kHz mono, apply optional formant-preserved pitch/tempo, youth anti-chipmunk low-pass filter, normalize to -18 LUFS, and write PCM_16 WAV."""
     data, sr = sf.read(io.BytesIO(raw_wav_bytes), dtype="float32", always_2d=True)
     mono = np.mean(data, axis=1).astype(np.float32)
     resampled = resample_audio(mono, sr, TARGET_SR)
@@ -203,19 +284,23 @@ def process_raw_tts_wav(
         pitch_semitones=pitch_semitones,
         tempo_multiplier=tempo_multiplier,
     )
-    normalized, lufs = normalize_loudness_lufs(pitched, TARGET_SR)
+    warmed, youth_meta = apply_youth_anti_chipmunk_filter(pitched, TARGET_SR, speaker=speaker)
+    normalized, lufs = normalize_loudness_lufs(warmed, TARGET_SR)
 
     output_wav_path.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(output_wav_path), normalized, TARGET_SR, format="WAV", subtype="PCM_16")
     duration_sec = round(len(normalized) / float(TARGET_SR), 3)
 
-    return {
+    res: dict[str, Any] = {
         "duration_sec": duration_sec,
         "sample_rate": TARGET_SR,
         "samples_count": int(len(normalized)),
         "lufs": lufs,
         "peaks": compute_waveform_peaks(normalized),
     }
+    if youth_meta.get("youth_filter_applied"):
+        res["youth_filter"] = youth_meta
+    return res
 
 
 def apply_fx_internal_stereo(stereo: np.ndarray, sr: int = TARGET_SR) -> np.ndarray:

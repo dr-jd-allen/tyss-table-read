@@ -15,6 +15,7 @@ from google.genai import types
 from app.affect.metrics import calibrate_held_out_speaker_spaces, measure_acoustic_observation
 from app.affect.prototypes import PILOT_PROTOTYPES, hydrate_pilot_prototypes
 from app.affect.routing import RoutingPolicyConfig, RoutingPolicyStore, resolve_qwen_conditioning_rule
+from app.affect.semantic_router import NARRATOR_DRY_ANCHORS, select_contextual_affect_and_routing
 from app.audio.dsp import process_raw_tts_wav
 from app.audio.exporter import export_bandlab_and_audacity_package
 from app.audio.take_cache import TakeStore, compute_take_cache_key, slugify_chapter
@@ -257,6 +258,7 @@ def generate_director_script_from_prose(
     cast = CastRegistry(vault, media)
     policy = RoutingPolicyStore(media).load()
     prototypes_by_char = hydrate_pilot_prototypes(media)
+    prototypes_by_char = hydrate_pilot_prototypes(media)
 
     meta, panels = split_prose_into_panels(raw_prose_md)
     sys_prompt = _build_director_system_prompt(prototypes_by_char)
@@ -457,10 +459,27 @@ def build_pitch_filtered_qwen_centroids(media: Path, char_ids: list[str]) -> dic
     import numpy as np
 
     cb = ClipBank(media)
-    male_baritone_ids = {"astarion", "gale", "halsin", "wyll", "aradin", "raphael", "dammon", "zevlor"}
+    male_baritone_ids = {
+        "astarion", "gale", "halsin", "wyll", "aradin", "raphael",
+        "dammon", "zevlor", "gortash", "elminster", "dream_guardian",
+    }
     qwen_centroids: dict[str, Any] = {}
 
+    # Build 4-register studio-dry Narrator speaker centroid so emotional register shifts never drift in vocal identity
+    narr_wavs = [
+        media / meta["wav_rel"]
+        for meta in NARRATOR_DRY_ANCHORS.values()
+        if (media / meta["wav_rel"]).exists()
+    ]
+    if narr_wavs:
+        try:
+            qwen_centroids["narrator"] = compute_character_spk_centroid(narr_wavs)
+        except Exception:
+            pass
+
     for cid in char_ids:
+        if cid == "narrator":
+            continue
         candidates = [
             c
             for c in cb.get_clips_for_character(cid)
@@ -531,9 +550,13 @@ def _evaluate_advisory_qc_flags(
         )
 
     # Check male baritone octave/falsetto flip (e.g., Astarion jumping > 188 Hz into soprano/mezzo register)
-    male_baritone_speakers = {"ASTARION", "GALE", "HALSIN", "WYLL", "ARADIN", "RAPHAEL", "DAMMON", "ZEVLOR"}
+    male_baritone_speakers = {
+        "ASTARION", "GALE", "HALSIN", "WYLL", "ARADIN", "RAPHAEL",
+        "DAMMON", "ZEVLOR", "GORTASH", "ELMINSTER",
+    }
     f0_med = obs_dict.get("f0_median_hz")
-    if utt.get("speaker") in male_baritone_speakers and f0_med is not None and float(f0_med) > 188.0:
+    spk_up = (utt.get("speaker") or "").upper()
+    if spk_up in male_baritone_speakers and f0_med is not None and float(f0_med) > 188.0:
         flags.append(
             {
                 "code": "male_baritone_register_flip",
@@ -541,6 +564,18 @@ def _evaluate_advisory_qc_flags(
                 "detail": f"Median F0={float(f0_med):.1f} Hz jumped above male baritone ceiling (188 Hz)",
             }
         )
+
+    # Check youth/child anti-chipmunk F0 ceiling
+    if f0_med is not None and any(tok in spk_up for tok in ("(YOUNG)", "(CHILD)", "(AGE ")):
+        youth_cap = 165.0 if "AGE 17" in spk_up else (238.0 if "AGE 10" in spk_up else 258.0)
+        if float(f0_med) > youth_cap:
+            flags.append(
+                {
+                    "code": "youth_chipmunk_register",
+                    "severity": "warn",
+                    "detail": f"Youth F0={float(f0_med):.1f} Hz exceeded natural ceiling ({youth_cap:.0f} Hz)",
+                }
+            )
 
     # Check sub-bass thunder/explosion boom hallucination (<75 Hz, strictly on Qwen clone takes)
     if (
@@ -677,8 +712,8 @@ def _synthesize_director_utterance_once(
     engine = rp["engine"]
     acting_dir = utt["intended_expression"]["interpretive"]["acting_direction"]
     spoken_pauses = utt.get("spoken_with_pauses") or utt["clean_text"]
-    tagged_lex, applied_1 = lexicon.apply_to_text(spoken_pauses)
-    clean_lex, applied_2 = lexicon.apply_to_text(utt["clean_text"])
+    tagged_lex, applied_1 = lexicon.apply_to_text(spoken_pauses, provider=engine)
+    clean_lex, applied_2 = lexicon.apply_to_text(utt["clean_text"], provider=engine)
     applied = list(dict.fromkeys(applied_1 + applied_2))
 
     gain_trim_db = float(rp.get("gain_trim_db", 0.0))
@@ -770,14 +805,21 @@ def _synthesize_director_utterance_once(
         label_short = "Qwen3"
 
         if utt["speaker"] == "NARRATOR":
-            lit_path = media / policy.narrator_literary_wav
-            txt_path = lit_path.with_suffix(".txt")
-            if policy.narrator_anchor_mode == "literary_measured" and lit_path.exists():
-                ref_wav = lit_path
-                ref_tx = policy.narrator_literary_transcript or (
-                    txt_path.read_text(encoding="utf-8").strip() if txt_path.exists() else ""
+            sem_narr = select_contextual_affect_and_routing("narrator", acting_dir, utt["clean_text"])
+            reg_key = rp.get("narrator_register") or sem_narr["narrator_register"] or "literary_measured"
+            reg_meta = NARRATOR_DRY_ANCHORS.get(reg_key, NARRATOR_DRY_ANCHORS["literary_measured"])
+            cand_path = media / (rp.get("narrator_wav_rel") or reg_meta["wav_rel"])
+            lit_fallback = media / policy.narrator_literary_wav
+            if policy.narrator_anchor_mode == "literary_measured" and (cand_path.exists() or lit_fallback.exists()):
+                ref_wav = cand_path if cand_path.exists() else lit_fallback
+                txt_p = ref_wav.with_suffix(".txt")
+                ref_tx = (
+                    txt_p.read_text(encoding="utf-8").strip()
+                    if txt_p.exists()
+                    else (reg_meta["transcript"] or policy.narrator_literary_transcript)
                 )
-                label_short = "Qwen3 Literary"
+                ov_emb = qwen_centroids.get("narrator")
+                label_short = reg_meta["label"]
             else:
                 c0 = cb.get_clip_by_id("e785452b6dd364")
                 ref_wav = media / c0["rel_media_path"]
@@ -832,6 +874,7 @@ def _synthesize_director_utterance_once(
                 else:
                     label_short = f"Qwen3 · {Path(ref_wav).stem[:18]}"
 
+        is_narr = utt["speaker"] == "NARRATOR"
         exp_res = synthesize_qwen_clone_experimental(
             spoken_with_tags=tagged_lex,
             clean_text=clean_lex,
@@ -841,6 +884,9 @@ def _synthesize_director_utterance_once(
             segmenter_mode=rp.get("segmenter", policy.narrator_segmenter),
             seed=seed_val,
             speed=des_speed,
+            temperature=0.62 if is_narr else 0.76,
+            subtalker_temperature=0.72 if is_narr else 0.84,
+            top_p=0.86 if is_narr else 0.90,
         )
         from app.voices.providers.base import TTSResult
 
@@ -890,8 +936,25 @@ def _synthesize_director_utterance_once(
     return rec, obs_dict, qc_flags
 
 
-def infer_pilot_prototype_from_style(cid: str, style_str: str, clean_text: str = "") -> str | None:
-    """Deterministic mapping from YTSS audioscript [Style] directions onto empirically verified character prototypes."""
+def infer_pilot_prototype_from_style(
+    cid: str,
+    style_str: str,
+    clean_text: str = "",
+    prev_context: str = "",
+    prototypes_by_char: dict[str, list[Any]] | None = None,
+) -> str | None:
+    """Context-aware mapping from [Style] tags, line semantics, and narrative context onto character prototypes."""
+    avail = (prototypes_by_char or {}).get(cid)
+    if avail:
+        res = select_contextual_affect_and_routing(
+            character_id=cid,
+            style_tag=style_str,
+            clean_text=clean_text,
+            prev_context=prev_context,
+            available_prototypes=avail,
+        )
+        if res.get("prototype_id"):
+            return res["prototype_id"]
     s = f"{style_str} {clean_text[:40]}".lower()
     if cid == "astarion":
         if any(k in s for k in ("menac", "purr", "silky", "low", "velvet", "threat", "predator", "whisper", "lean", "close")):
@@ -948,6 +1011,7 @@ def build_director_script_from_audioscript(
     vault = Path(settings["vault_path"])
     cast = CastRegistry(vault, media)
     policy = RoutingPolicyStore(media).load()
+    prototypes_by_char = hydrate_pilot_prototypes(media)
 
     parsed = parse_script_markdown(raw_script_md, filename)
     meta = parsed.get("frontmatter", {})
@@ -979,16 +1043,33 @@ def build_director_script_from_audioscript(
         pitch_st = float(mv.get("pitch_semitones", 0.0))
         spd = float(mv.get("speed", 0.98))
 
+        prev_ctx = ""
+        if idx > 0:
+            pt = turns[idx - 1]
+            prev_ctx = f"{pt.get('style', '')} {pt.get('clean_text', '')[:160]}".strip()
+
+        sem_route = select_contextual_affect_and_routing(
+            character_id="narrator" if canon_spk == "NARRATOR" else cid,
+            style_tag=style_str,
+            clean_text=clean_txt,
+            prev_context=prev_ctx,
+            available_prototypes=None if is_var else prototypes_by_char.get(cid),
+        )
+        eff_acting_dir = sem_route["acting_direction"]
+
         if canon_spk == "NARRATOR":
             n_mode = "neutral_narration"
+            n_reg = sem_route.get("narrator_register") or "literary_measured"
             routing_plan: dict[str, Any] = {
                 "engine": "qwen_clone",
-                "conditioning_mode": f"narrator_{policy.narrator_anchor_mode}",
+                "conditioning_mode": f"narrator_{n_reg}",
+                "narrator_register": n_reg,
+                "narrator_wav_rel": sem_route.get("narrator_wav_rel", policy.narrator_literary_wav),
                 "segmenter": policy.narrator_segmenter,
                 "gain_trim_db": 0.0,
                 "pitch_semitones": 0.0,
                 "speed": 0.98,
-                "rule_triggered": f"narrator->{policy.narrator_anchor_mode}+{policy.narrator_segmenter}",
+                "rule_triggered": f"narrator->{n_reg}+{policy.narrator_segmenter}",
             }
         elif cid == "skye":
             n_mode = "explicit_internal_monologue" if bus == "fx_internal" else "spoken_dialogue"
@@ -1032,7 +1113,10 @@ def build_director_script_from_audioscript(
             }
         else:
             n_mode = "explicit_internal_monologue" if bus == "fx_internal" else "spoken_dialogue"
-            rec_proto = None if is_var else infer_pilot_prototype_from_style(cid, style_str, clean_txt)
+            rec_proto = None if is_var else (
+                sem_route.get("prototype_id")
+                or infer_pilot_prototype_from_style(cid, style_str, clean_txt, prev_ctx, prototypes_by_char)
+            )
             q_rule = resolve_qwen_conditioning_rule(rec_proto, policy)
             pref_clip = mv.get("preferred_clip_id") or ("eb93e6e2d5fbdd" if cid == "eleah" else "")
             routing_plan = {
@@ -1043,7 +1127,7 @@ def build_director_script_from_audioscript(
                 "is_variant": is_var,
                 "gain_trim_db": 0.0,
                 "pitch_semitones": pitch_st,
-                "speed": 0.98,
+                "speed": float(mv.get("speed", 0.98)) if is_var else 0.98,
                 **q_rule,
             }
 
@@ -1065,11 +1149,11 @@ def build_director_script_from_audioscript(
                 "clean_text": clean_txt,
                 "spoken_with_pauses": spoken_pauses,
                 "trimmed_attribution": "",
-                "internal_affect": {"arousal": "moderate"},
+                "internal_affect": {"arousal": "moderate", "dominant_cluster": sem_route.get("dominant_cluster", "poised_conversational")},
                 "expressive_regulation": {"strategy": "audioscript_authored", "emotional_concealment": "unspecified"},
                 "intended_expression": {
                     "interpretive": {
-                        "acting_direction": style_str or ("narrative, measured" if canon_spk == "NARRATOR" else "natural, in-character"),
+                        "acting_direction": eff_acting_dir,
                         "recommended_prototype_id": routing_plan.get("prototype_id"),
                     },
                     "deterministic": {
@@ -1169,12 +1253,17 @@ def synthesize_and_assemble_director_script(
     policy = RoutingPolicyStore(media).load()
     prototypes_by_char = hydrate_pilot_prototypes(media)
 
-    pilot_chars = list(PILOT_PROTOTYPES.keys())
-    calibrations, held_out_centroids = calibrate_held_out_speaker_spaces(media, pilot_chars)
+    chapter_proto_chars = [
+        c
+        for c in prototypes_by_char.keys()
+        if any(u["character_id"] == c and not u.get("routing_plan", {}).get("is_variant") for u in doc["utterances"])
+    ]
+    calibrations, held_out_centroids = calibrate_held_out_speaker_spaces(media, chapter_proto_chars)
 
     all_qwen_chars = list(
         dict.fromkeys(
-            pilot_chars
+            ["narrator"]
+            + chapter_proto_chars
             + [
                 u["character_id"]
                 for u in doc["utterances"]

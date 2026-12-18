@@ -212,11 +212,17 @@ class ClipBank:
                 ):
                     candidates.append((p, p.parent.name))
 
-        # 2. Scan MEDIA_PATH/voices/*.wav (custom uploaded or locally VoiceDesigned anchors)
+        # 2. Scan MEDIA_PATH/voices/*.wav and MEDIA_PATH/voices/bg3_extracted/<char_id>/*.wav
         voices_dir = self.media_path / "voices"
         if voices_dir.exists():
             for p in sorted(voices_dir.glob("*.wav")):
                 candidates.append((p, p.stem))
+            bg3_ext = voices_dir / "bg3_extracted"
+            if bg3_ext.exists():
+                for char_sub in sorted(bg3_ext.iterdir()):
+                    if char_sub.is_dir():
+                        for p in sorted(char_sub.glob("*.wav")):
+                            candidates.append((p, char_sub.name))
 
         for file_path, folder_name in candidates:
             rel_media = str(file_path.relative_to(self.media_path)).replace("\\", "/")
@@ -258,7 +264,9 @@ class ClipBank:
                     peaks = [0.25] * 36
 
             moods = _infer_mood_tags(file_path.stem)
-            hint_tx = existing_transcripts.get(clip_id) or _extract_hint_transcript(file_path.stem)
+            sidecar_txt = file_path.with_suffix(".txt")
+            sidecar_val = sidecar_txt.read_text(encoding="utf-8").strip() if sidecar_txt.exists() else ""
+            hint_tx = existing_transcripts.get(clip_id) or sidecar_val or _extract_hint_transcript(file_path.stem)
 
             # Clone suitability score: sweet spot is 4.0s - 14.0s conversational WAV
             ideal_len_bonus = 10.0 - min(10.0, abs(dur - 8.0))

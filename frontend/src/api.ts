@@ -433,4 +433,87 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ delta_active_sec }),
     }),
+
+  getBg3Status: () =>
+    request<{
+      available: boolean;
+      bg3_data_dir?: string;
+      presets?: string[];
+      characters: Array<{ character_id: string; display_name: string; gender: string }>;
+    }>('/api/bg3/status'),
+
+  searchBg3Lines: (params: {
+    character_id: string;
+    query?: string;
+    affect_preset?: string;
+    min_words?: number;
+    max_words?: number;
+    limit?: number;
+  }) =>
+    request<{
+      lines: Array<{
+        uuid: string;
+        transcript: string;
+        wem_filename: string;
+        larian_context: string;
+        word_count: number;
+        score: number;
+      }>;
+      count: number;
+    }>('/api/bg3/search', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  importBg3Clip: (params: {
+    character_id: string;
+    target_profile_id?: string;
+    wem_filename: string;
+    transcript: string;
+    mood_tags?: string[];
+  }) =>
+    request<{ clip: ReferenceClip }>('/api/bg3/import', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  auditChapterRepetition: (turns: ScriptTurn[], echo_window_words = 60) =>
+    request<{
+      total_words: number;
+      turn_count: number;
+      echo_count: number;
+      echoes: Array<{
+        turn_index: number;
+        prev_turn_index: number;
+        speaker: string;
+        word: string;
+        prev_word: string;
+        stem: string;
+        distance_words: number;
+        turn_text: string;
+      }>;
+      crutch_words: Array<{ word: string; count: number; per_1k_words: number }>;
+      repeated_phrases: Array<{ phrase: string; count: number }>;
+    }>('/api/editorial/audit', {
+      method: 'POST',
+      body: JSON.stringify({ turns, echo_window_words }),
+    }),
+
+  proposeLiteraryPolish: (turns: ScriptTurn[], llm_model = 'gemini-3.8-flash', max_suggestions = 16) =>
+    request<{
+      model: string;
+      editorial_summary: string;
+      suggestions: Array<{
+        turn_index: number;
+        speaker: string;
+        issue_kind: string;
+        focus_term: string;
+        original_text: string;
+        suggested_text: string;
+        rationale: string;
+      }>;
+    }>('/api/editorial/polish', {
+      method: 'POST',
+      body: JSON.stringify({ turns, llm_model, max_suggestions }),
+    }),
 };

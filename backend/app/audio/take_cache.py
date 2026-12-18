@@ -117,6 +117,7 @@ class TakeStore:
             wav_path,
             pitch_semitones=pitch_semitones,
             tempo_multiplier=desired_speed if needs_dsp_tempo else 1.0,
+            speaker=speaker,
         )
 
         record = {

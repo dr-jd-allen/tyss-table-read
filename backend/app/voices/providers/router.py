@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from app.affect.prototypes import hydrate_pilot_prototypes
+from app.affect.semantic_router import NARRATOR_DRY_ANCHORS, select_contextual_affect_and_routing
 from app.voices.clip_bank import ClipBank
 from app.voices.lexicon import PronunciationLexicon
 from app.voices.providers.base import TTSResult
@@ -92,21 +94,42 @@ def synthesize_turn(
     provider = override_provider or voice_cfg.get("provider", "local_kokoro")
     base_speed = float(voice_cfg.get("speed", 1.0)) * float(speed_multiplier or 1.0)
 
-    # Apply pronunciation lexicon strictly to the outbound synthesis strings
-    tagged_lex, applied_1 = lexicon.apply_to_text(spoken_with_tags or clean_text)
-    clean_lex, applied_2 = lexicon.apply_to_text(clean_text)
-    applied = list(dict.fromkeys(applied_1 + applied_2))
-
     if provider in ("qwen_clone", "qwen_voicedesign"):
         q_status = is_qwen_gpu_available()
         if not q_status.get("available"):
             provider = "local_kokoro"
 
+    # Apply provider-aware pronunciation lexicon + contextual homograph disambiguation to outbound strings
+    tagged_lex, applied_1 = lexicon.apply_to_text(spoken_with_tags or clean_text, provider=provider)
+    clean_lex, applied_2 = lexicon.apply_to_text(clean_text, provider=provider)
+    applied = list(dict.fromkeys(applied_1 + applied_2))
+
     if provider == "qwen_clone":
         cb = ClipBank(media_path)
         char_key = cast_profile.get("clip_character_id") or cast_profile.get("id", "unknown")
+        is_var_prof = "active_variant" in cast_profile
+
+        # Route NARRATOR through the 4 studio-dry Alexis Lancaster emotional registers unless explicitly overridden
+        if char_key == "narrator" and not override_clip_id and not override_voice_id:
+            sem_narr = select_contextual_affect_and_routing("narrator", style, clean_text)
+            reg_meta = NARRATOR_DRY_ANCHORS.get(
+                sem_narr.get("narrator_register") or "literary_measured",
+                NARRATOR_DRY_ANCHORS["literary_measured"],
+            )
+            narr_wav = media_path / reg_meta["wav_rel"]
+            if narr_wav.exists():
+                return synthesize_qwen_clone(
+                    spoken_with_tags=tagged_lex,
+                    clean_text=clean_lex,
+                    style=sem_narr["acting_direction"],
+                    reference_wav_path=narr_wav,
+                    reference_transcript=reg_meta["transcript"],
+                    speed=base_speed,
+                    lexicon_applied=applied,
+                )
+
         # Allow override_voice_id to pass either a clip_id ("clip:abcd...") or direct filename in voices/
-        cand_clip_id = override_clip_id or voice_cfg.get("preferred_clip_id") or None
+        cand_clip_id = override_clip_id or None
         if override_voice_id:
             if override_voice_id.startswith("clip:"):
                 cand_clip_id = override_voice_id.split(":", 1)[1]
@@ -114,6 +137,23 @@ def synthesize_turn(
                 direct_clip = cb.get_clip_by_id(override_voice_id)
                 if direct_clip:
                     cand_clip_id = direct_clip["clip_id"]
+
+        # Context-aware semantic & stage-direction prototype selection for all 15 BG3 cast characters
+        if not cand_clip_id and not is_var_prof:
+            protos = hydrate_pilot_prototypes(media_path).get(char_key)
+            if protos:
+                sem_res = select_contextual_affect_and_routing(
+                    character_id=char_key,
+                    style_tag=style,
+                    clean_text=clean_text,
+                    available_prototypes=protos,
+                )
+                chosen_p = next((p for p in protos if p.prototype_id == sem_res.get("prototype_id")), None)
+                if chosen_p:
+                    cand_clip_id = chosen_p.clip_id
+
+        if not cand_clip_id:
+            cand_clip_id = voice_cfg.get("preferred_clip_id") or None
 
         chosen_clip = (
             cb.get_clip_by_id(cand_clip_id)
