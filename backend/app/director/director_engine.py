@@ -892,41 +892,47 @@ def _synthesize_director_utterance_once(
 
 def infer_pilot_prototype_from_style(cid: str, style_str: str, clean_text: str = "") -> str | None:
     """Deterministic mapping from YTSS audioscript [Style] directions onto empirically verified character prototypes."""
-    s = f"{style_str} {clean_text[:40]}".lower()
+    # Dialogue content ("follow", "close the door") is not a delivery cue.
+    words = re.findall(r"[a-z]+", style_str.casefold())
+    def has(*stems: str) -> bool:
+        return any(word.startswith(stems) for word in words)
+
     if cid == "astarion":
-        if any(k in s for k in ("menac", "purr", "silky", "low", "velvet", "threat", "predator", "whisper", "lean", "close")):
+        if has("menac", "purr", "silky", "velvet", "threat", "predator", "intimidat"):
             return "ast_velvet_menace"
-        if any(k in s for k in ("haunt", "raw", "trauma", "quiet", "hollow", "somber", "shaken", "grief", "vulnerable")):
+        if has("haunt", "raw", "trauma", "hollow", "somber", "shaken", "grief", "vulnerable"):
             return "ast_unmasked_trauma"
-        if any(k in s for k in ("bitter", "cynic", "disgust", "angry", "snarl", "spit", "resent", "scoff")):
+        if has("bitter", "cynic", "disgust", "angry", "snarl", "spit", "resent", "scoff"):
             return "ast_bitter_cynicism"
-        if any(k in s for k in ("honey", "plead", "urgent", "charm", "coax", "sweet", "flirt")):
+        if has("honey", "plead", "urgen", "charm", "coax", "sweet", "flirt"):
             return "ast_honeyed_entreaty"
-        if any(k in s for k in ("sardon", "sarcas", "wry", "mock", "dry", "drawl", "amused", "theatric", "teas")):
+        if has("sardon", "sarcas", "wry", "mock", "dry", "drawl", "amused", "theatric", "teas"):
             return "ast_sardonic_deflection"
+        if "low" in words or has("whisper"):
+            return "ast_velvet_menace"
         return "ast_poised_baseline"
 
     if cid == "shadowheart":
-        if any(k in s for k in ("menac", "cold", "icy", "threat", "sharp", "warning", "venom", "steel")):
+        if has("menac", "cold", "icy", "threat", "sharp", "warning", "venom", "steel"):
             return "sh_cool_menace"
-        if any(k in s for k in ("grief", "pain", "shock", "hurt", "broken", "fear", "haunt", "trembl", "distress")):
-            return "sh_raw_grief"
-        if any(k in s for k in ("warm", "soft", "gentle", "tender", "concern", "kind", "sympath", "wistful")):
+        if has("grief", "pain", "shock", "hurt", "broken", "fear", "haunt", "trembl", "distress"):
+            return "sh_acute_distress"
+        if has("warm", "soft", "gentle", "tender", "concern", "kind", "sympath", "wistful"):
             return "sh_reluctant_warmth"
-        if any(k in s for k in ("sarcas", "dry", "biting", "deflect", "wry", "mock", "snide")):
+        if has("sarcas", "dry", "biting", "deflect", "wry", "mock", "snide"):
             return "sh_defensive_sarcasm"
-        if any(k in s for k in ("hush", "whisper", "vigilan", "tense", "urgent", "careful")):
+        if has("hush", "whisper", "vigilan", "tense", "urgen", "careful"):
             return "sh_hushed_vigilance"
         return "sh_guarded_neutral"
 
     if cid == "laezel":
-        if any(k in s for k in ("low", "intimat", "quiet", "solemn", "grave", "reveren", "murmur")):
+        if "low" in words or has("intimat", "quiet", "solemn", "grave", "reveren", "murmur"):
             return "lae_low_intimate"
-        if any(k in s for k in ("threat", "snarl", "growl", "danger", "lethal", "warning", "furious", "rage")):
+        if has("threat", "snarl", "growl", "danger", "lethal", "warning", "furious", "rage"):
             return "lae_imperious_threat"
-        if any(k in s for k in ("urgent", "bark", "shout", "combat", "strike", "command", "fierce")):
-            return "lae_urgent_combat"
-        if any(k in s for k in ("contempt", "scorn", "disgust", "mock", "sneer", "deris", "irritat")):
+        if has("urgen", "bark", "shout", "combat", "strike", "command", "fierce"):
+            return "lae_existential_urgency"
+        if has("contempt", "scorn", "disgust", "mock", "sneer", "deris", "irritat"):
             return "lae_wry_contempt"
         return "lae_martial_protocol"
 
