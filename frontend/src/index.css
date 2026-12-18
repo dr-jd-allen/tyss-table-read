@@ -776,3 +776,550 @@ dialog::backdrop {
   font-size: 0.82rem;
   box-shadow: var(--shadow-soft);
 }
+
+
+/* ==========================================================================
+   YTSS Studio v2 — 3-Stage Navigation, Interjection Workbench & DAW Timeline
+   ========================================================================== */
+
+.gpu-status-pill {
+  margin-top: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.69rem;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(92, 168, 155, 0.14);
+  color: var(--verdigris);
+  border: 1px solid rgba(92, 168, 155, 0.26);
+}
+
+.stage-ribbon {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+  padding: 8px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.stage-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.stage-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.stage-tab:hover {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.stage-tab.is-active {
+  background: var(--bg-elevated);
+  color: var(--accent);
+  border-color: var(--border-hairline);
+}
+
+.stage-badge {
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+}
+
+.stage-tab.is-active .stage-badge {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+
+.turn-inline-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--border-hairline);
+}
+
+/* Stage 1.5 — Interjection-Stripping Workbench */
+.workbench-wrap {
+  max-width: 1120px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 24px 80px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.workbench-banner {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ledger-stats-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stat-pill {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  padding: 6px 11px;
+  display: flex;
+  flex-direction: column;
+  min-width: 92px;
+}
+
+.stat-pill.is-verdigris .stat-num {
+  color: var(--verdigris);
+}
+
+.stat-pill.is-brass .stat-num {
+  color: var(--accent);
+}
+
+.stat-pill.is-cinnabar .stat-num {
+  color: var(--cinnabar);
+}
+
+.stat-num {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.stat-lbl {
+  font-size: 0.68rem;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ledger-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ledger-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 175px;
+  gap: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+}
+
+@media (max-width: 900px) {
+  .ledger-card {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ledger-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ledger-quote-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.ledger-spk-tag {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.ledger-quote-txt {
+  font-family: var(--font-serif);
+  color: var(--text-secondary);
+}
+
+.ledger-bridge-box {
+  background: var(--bg-elevated);
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  padding: 9px 12px;
+}
+
+.ledger-card.is-strip_merge .ledger-bridge-box,
+.ledger-card.is-strip_split .ledger-bridge-box,
+.ledger-card.is-fold_style .ledger-bridge-box {
+  border-left-color: var(--verdigris);
+}
+
+.ledger-actions-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Stage 3 — Multi-Track Studio Timeline DAW */
+.daw-shell {
+  display: flex;
+  flex-direction: column;
+  height: calc(100svh - 49px);
+  min-height: 540px;
+  background: var(--bg-canvas);
+}
+
+.daw-transport-bar {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+  padding: 10px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.daw-timecode {
+  font-family: var(--font-mono);
+  font-size: 0.88rem;
+  font-weight: 600;
+  padding: 5px 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  letter-spacing: 0.03em;
+}
+
+.daw-asset-shelf {
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+  padding: 10px 18px;
+  max-height: 170px;
+  overflow-y: auto;
+}
+
+.daw-asset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 8px;
+}
+
+.daw-asset-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-hairline);
+}
+
+.daw-asset-title {
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.daw-asset-sub {
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  color: var(--text-muted);
+}
+
+.daw-matrix-scroll {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+}
+
+.daw-matrix-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.daw-ruler-row {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 15;
+  height: 28px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.daw-corner-cell {
+  position: sticky;
+  left: 0;
+  z-index: 16;
+  width: 244px;
+  flex-shrink: 0;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-hairline);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.daw-ruler-canvas {
+  position: relative;
+  height: 100%;
+  cursor: pointer;
+  user-select: none;
+}
+
+.daw-ruler-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--border-hairline);
+  padding-left: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
+.daw-playhead-cap {
+  position: absolute;
+  top: 0;
+  width: 11px;
+  height: 11px;
+  margin-left: -5px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none;
+}
+
+.daw-track-row {
+  display: flex;
+  height: 76px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.daw-track-row.is-muted .daw-track-lane {
+  opacity: 0.36;
+}
+
+.daw-track-header {
+  position: sticky;
+  left: 0;
+  z-index: 12;
+  width: 244px;
+  flex-shrink: 0;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border-hairline);
+  padding: 7px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.daw-track-name {
+  font-size: 0.79rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.daw-ms-btn {
+  width: 21px;
+  height: 19px;
+  border-radius: 3px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 0;
+}
+
+.daw-ms-btn.is-mute-on {
+  background: var(--cinnabar);
+  color: #fff;
+  border-color: transparent;
+}
+
+.daw-ms-btn.is-solo-on {
+  background: var(--accent);
+  color: var(--accent-fg);
+  border-color: transparent;
+}
+
+.daw-fader-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.67rem;
+  color: var(--text-muted);
+}
+
+.daw-fader-line input[type='range'] {
+  flex: 1;
+  min-width: 0;
+  height: 14px;
+}
+
+.daw-fader-readout {
+  width: 44px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.daw-track-lane {
+  position: relative;
+  height: 100%;
+  background-image: repeating-linear-gradient(
+    90deg,
+    transparent,
+    transparent 115px,
+    rgba(140, 130, 114, 0.06) 115px,
+    rgba(140, 130, 114, 0.06) 116px
+  );
+}
+
+.daw-clip {
+  position: absolute;
+  top: 7px;
+  height: 62px;
+  border: 1px solid var(--accent);
+  border-radius: 5px;
+  padding: 3px 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow: hidden;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.daw-clip:active {
+  cursor: grabbing;
+}
+
+.daw-clip.is-selected {
+  box-shadow: 0 0 0 2px var(--accent), 0 4px 12px rgba(0, 0, 0, 0.34);
+  z-index: 5;
+}
+
+.daw-clip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  pointer-events: none;
+}
+
+.daw-clip-label {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.daw-clip-gain-tag {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.daw-clip-wave {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding-top: 2px;
+  pointer-events: none;
+}
+
+.daw-clip-wave span {
+  flex: 1;
+  min-width: 1px;
+  border-radius: 1px;
+  opacity: 0.85;
+}
+
+.daw-playhead-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+  pointer-events: none;
+  z-index: 9;
+}
+
+.daw-inspector-bar {
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-hairline);
+  padding: 9px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.daw-mini-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+}

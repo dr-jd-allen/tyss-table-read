@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any
+
+_CAST_FILE_LOCK = threading.RLock()
+_LAST_GOOD_PROFILES: list[dict[str, Any]] | None = None
 
 
 PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
@@ -21,13 +26,15 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
             "A commanding, literary British female audiobook narrator in her late 30s with a rich, "
             "velvety mezzo-contralto, dry dark-fantasy gravitas, crisp diction, and effortless warmth."
         ),
+        "sample_quote": "Rain lashed the shutters of the Plucked Pixie, rattling the warped panes above the hearth.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bf_emma",
+            "preferred_clip_id": "",
             "gemini_voice": "Aoede",
             "openai_voice": "fable",
             "elevenlabs_voice_id": "",
-            "speed": 0.98,
+            "speed": 0.99,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -35,8 +42,8 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
             "speed": 1.04,
         },
         "variants": [],
-        "reference_wav": None,
-        "notes": "Master narrator across all POV panels; shifts subtle tone per POV character.",
+        "reference_wav": "narrator_ref_24k.wav",
+        "notes": "Master narrator across all POV panels; cloned from Alexis Lancaster reference anchor.",
     },
     {
         "id": "skye",
@@ -49,16 +56,18 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         "language_code": "en-GB",
         "persona_prompt": (
             "A 26-year-old feminine-presenting non-binary half-drow wizard scholar from Baldur's Gate. "
-            "Quick-witted, nimble light mezzo voice with educated British cadence, youthful defiance, "
+            "Quick-witted, nimble light-mezzo voice with educated Southern British cadence, dry understatement, "
             "sharp profanity when cornered, and an undercurrent of guarded grief."
         ),
+        "sample_quote": "We’ll show all those pompous-assed pricks at the Academy that a half-breed and a lowborn can master the Art.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bf_lily+af_river",
+            "preferred_clip_id": "",
             "gemini_voice": "Leda",
             "openai_voice": "shimmer",
             "elevenlabs_voice_id": "",
-            "speed": 1.02,
+            "speed": 1.0,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -73,8 +82,11 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
                 "voice_id": "bf_alice+af_sky",
                 "gemini_voice": "Zephyr",
                 "openai_voice": "nova",
-                "speed": 1.06,
-                "persona_prompt": "A 16-year-old feminine-presenting non-binary mage prodigy, slightly brighter and more guardedly hesitant around highborn adults.",
+                "speed": 1.02,
+                "persona_prompt": (
+                    "A 16-year-old feminine-presenting non-binary mage prodigy from Baldur's Gate, "
+                    "educated British light-mezzo, slightly younger, brighter, and guardedly hesitant around highborn adults."
+                ),
             },
             {
                 "id": "skye_child",
@@ -83,8 +95,11 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
                 "voice_id": "bf_alice",
                 "gemini_voice": "Zephyr",
                 "openai_voice": "nova",
-                "speed": 1.08,
-                "persona_prompt": "A bright, earnest young Baldurian child brimming with curiosity before departing for Blackstaff Academy.",
+                "speed": 1.04,
+                "persona_prompt": (
+                    "A bright, earnest ten-year-old Baldurian child with an educated English accent, "
+                    "brimming with quiet wonder before departing for Blackstaff Academy."
+                ),
             },
         ],
         "reference_wav": None,
@@ -101,11 +116,14 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         "language_code": "en-GB",
         "persona_prompt": (
             "A sharp, affectionate tiefling sorceress in her mid-20s from Scornubel. "
-            "Warm, husky smoky contralto with grounded working-class poise, dry sarcasm, and protective loyalty."
+            "Warm, husky, smoky contralto with a subtle Northern British and gentle Scottish lilt, "
+            "grounded working-class poise, dry teasing sarcasm, and fierce protective warmth."
         ),
+        "sample_quote": "Look at you, Skylark. Soaked to the bone and clutching that parcel like it’s the Crown of Horns.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bf_isabella+af_nicole",
+            "preferred_clip_id": "",
             "gemini_voice": "Kore",
             "openai_voice": "coral",
             "elevenlabs_voice_id": "",
@@ -118,28 +136,30 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         },
         "variants": [],
         "reference_wav": None,
-        "notes": "Never 'Elia'. Lowborn leatherworker turned Blackstaff sorceress; calls Skye 'Skylark'.",
+        "notes": "Never 'Elia'. Lowborn Scornubel leatherworker turned Blackstaff sorceress; Northern UK/Scottish inflection.",
     },
     {
         "id": "mordecai",
         "speaker": "MORDECAI",
-        "display_name": "Mordecai",
-        "aliases": ["THE TOME", "THE TOME (ROBUST)"],
+        "display_name": "Mordecai / The Tome",
+        "aliases": ["THE TOME", "THE TOME (ROBUST)", "KALLIXIS"],
         "tier": "principal",
         "color": "#9b8457",
         "gender": "male",
         "language_code": "en-GB",
         "persona_prompt": (
             "An ancient, unsettling archivist masking a sentient necromantic tome. "
-            "Bone-dry, rasping low baritone with unnerving calm, predatory patience, and cold archaic precision."
+            "Bone-dry, rasping low British baritone with unnerving calm, predatory patience, and cold archaic precision."
         ),
+        "sample_quote": "They believe that I am a book. Leather and vellum, ink and binding. Yes.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bm_george+am_onyx",
+            "preferred_clip_id": "",
             "gemini_voice": "Charon",
             "openai_voice": "onyx",
             "elevenlabs_voice_id": "",
-            "speed": 0.91,
+            "speed": 0.95,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -154,33 +174,35 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
                 "voice_id": "am_fenrir+am_onyx",
                 "gemini_voice": "Fenrir",
                 "openai_voice": "ash",
-                "speed": 0.87,
+                "speed": 0.94,
                 "persona_prompt": "Subterranean, eldritch, gravelly infernal whisper-growl radiating ancient hunger.",
             }
         ],
-        "reference_wav": None,
-        "notes": "Mask of the Necromancy of Thay in Chapter 1.",
+        "reference_wav": "mordecai_ref_24k.wav",
+        "notes": "Mask of the Necromancy of Thay in Part I Prelude (0.5) and Chapter 1.",
     },
     {
         "id": "gortash",
         "speaker": "GORTASH",
         "display_name": "Councillor Enver Gortash",
-        "aliases": ["ENVER GORTASH", "COUNCILLOR GORTASH"],
+        "aliases": ["ENVER GORTASH", "COUNCILLOR GORTASH", "ENVER"],
         "tier": "principal",
         "color": "#b88746",
         "gender": "male",
         "language_code": "en-GB",
         "persona_prompt": (
             "A charismatic, dangerous Baldurian politician in his mid-30s. "
-            "Silky, unctuous British baritone — a viper's kiss of sugar-coated venom, calculating amusement, and velvet menace."
+            "Silky, unctuous British baritone — sugar-coated venom, calculating amusement, and velvet menace."
         ),
+        "sample_quote": "Everyone in that ballroom is starving for something, little bird. Power, coin, indulgence.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bm_lewis+bm_daniel",
+            "preferred_clip_id": "",
             "gemini_voice": "Orus",
             "openai_voice": "ballad",
             "elevenlabs_voice_id": "",
-            "speed": 0.95,
+            "speed": 0.98,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -189,7 +211,7 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         },
         "variants": [],
         "reference_wav": None,
-        "notes": "Appears at the Amakiir soirée in Ch. 2 and Karlach's flashback in Ch. 13.",
+        "notes": "Cloned from curated BG3 Enver Gortash vocal clips (Ch. 2 & Ch. 13).",
     },
     {
         "id": "shadowheart",
@@ -204,13 +226,15 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
             "A guarded, sharp-tongued half-elf cleric in her late 20s with crisp aristocratic English RP diction, "
             "cool defensive poise, dry wit, and fragile hidden tenderness."
         ),
+        "sample_quote": "A secret kept at that age is usually somebody else’s. Now give me your arm before it festers.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bf_alice+bf_emma",
+            "preferred_clip_id": "",
             "gemini_voice": "Callirrhoe",
             "openai_voice": "sage",
             "elevenlabs_voice_id": "",
-            "speed": 0.99,
+            "speed": 1.0,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -225,12 +249,15 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
                 "voice_id": "bf_alice",
                 "gemini_voice": "Zephyr",
                 "openai_voice": "nova",
-                "speed": 1.04,
-                "persona_prompt": "A frightened yet resolute young half-elf girl in a moonlit forest initiation.",
+                "speed": 1.02,
+                "persona_prompt": (
+                    "A frightened yet resolute young half-elf girl of twelve with a clear English RP accent "
+                    "lost in a moonlit forest trial."
+                ),
             }
         ],
         "reference_wav": None,
-        "notes": "First rescued aboard the nautiloid (Ch. 3) and awakened on the riverbank (Ch. 4).",
+        "notes": "Cloned from 52 curated BG3 Shadowheart vocal clips across emotional registers.",
     },
     {
         "id": "laezel",
@@ -245,13 +272,15 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
             "A fierce young githyanki battle-master warrior with clipped, percussive martial British diction, "
             "raspy authoritative contralto, biting arrogance, and zero wasted breath."
         ),
+        "sample_quote": "Tsk'va! Stop admiring the water and fill the skins, istik. Crèche K'liir does not wait.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bf_isabella+af_kore",
+            "preferred_clip_id": "",
             "gemini_voice": "Despina",
             "openai_voice": "ash",
             "elevenlabs_voice_id": "",
-            "speed": 1.03,
+            "speed": 1.0,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -260,7 +289,7 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         },
         "variants": [],
         "reference_wav": None,
-        "notes": "First encountered in Ch. 3 aboard the nautiloid.",
+        "notes": "Cloned from 56 curated BG3 Lae'zel vocal clips.",
     },
     {
         "id": "astarion",
@@ -275,13 +304,15 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
             "An opulent, theatrical aristocratic high-elf vampire spawn with a decadent classical English tenor-baritone, "
             "purring sardonic wit, sudden razor-edged bitterness, and dramatic flair."
         ),
+        "sample_quote": "Darling, I made a career of two hundred years in the gap between what people want and what they say yes to.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bm_fable+am_puck",
+            "preferred_clip_id": "",
             "gemini_voice": "Puck",
             "openai_voice": "fable",
             "elevenlabs_voice_id": "",
-            "speed": 1.01,
+            "speed": 1.0,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -290,7 +321,7 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         },
         "variants": [],
         "reference_wav": None,
-        "notes": "POV debut in Ch. 5 (the Pale Elf).",
+        "notes": "Cloned from 46 curated BG3 Astarion vocal clips.",
     },
     {
         "id": "gale",
@@ -305,9 +336,11 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
             "An erudite, articulate Waterdhavian wizard in his mid-30s with a warm, eloquent British baritone, "
             "gentle self-deprecating charm, and scholarly cadence."
         ),
+        "sample_quote": "A thermal seam! Somewhere up that gorge there’ll be a vent, a sulphurous pool, and an unwritten monograph.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bm_daniel",
+            "preferred_clip_id": "",
             "gemini_voice": "Iapetus",
             "openai_voice": "verse",
             "elevenlabs_voice_id": "",
@@ -320,7 +353,7 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         },
         "variants": [],
         "reference_wav": None,
-        "notes": "Rescued from the sigil in Ch. 9; lectures at Blackstaff in Ch. 10.",
+        "notes": "Cloned from 41 curated BG3 Gale vocal clips.",
     },
     {
         "id": "wyll",
@@ -332,12 +365,14 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         "gender": "male",
         "language_code": "en-GB",
         "persona_prompt": (
-            "A noble, earnest young Baldurian warlock-swordsman in his mid-20s with a warm, resonant London baritone, "
+            "A noble, earnest young Baldurian warlock-swordsman in his mid-20s with a warm, resonant Southern English baritone, "
             "chivalric sincerity, and quiet haunted restraint."
         ),
+        "sample_quote": "I was taught that you never shut a gate on anyone. You get your own inside. Then you shut it behind them.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bm_daniel+am_liam",
+            "preferred_clip_id": "",
             "gemini_voice": "Enceladus",
             "openai_voice": "echo",
             "elevenlabs_voice_id": "",
@@ -356,8 +391,11 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
                 "voice_id": "bf_lily",
                 "gemini_voice": "Zephyr",
                 "openai_voice": "alloy",
-                "speed": 1.06,
-                "persona_prompt": "A ten-year-old Baldurian boy practising wooden sword drills before dawn, earnest and eager to please his father.",
+                "speed": 1.03,
+                "persona_prompt": (
+                    "An earnest ten-year-old London boy with a clear young treble voice, "
+                    "practising wooden sword drills before dawn and eager to make his father proud."
+                ),
             },
             {
                 "id": "wyll_age_17",
@@ -366,12 +404,15 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
                 "voice_id": "am_puck+bm_daniel",
                 "gemini_voice": "Puck",
                 "openai_voice": "echo",
-                "speed": 1.04,
-                "persona_prompt": "A seventeen-year-old youth desperate to save his city on the night everything changes.",
+                "speed": 1.02,
+                "persona_prompt": (
+                    "A breathless, desperate seventeen-year-old British youth with a youthful tenor-baritone "
+                    "on the night everything changes."
+                ),
             },
         ],
         "reference_wav": None,
-        "notes": "Debuts in Ch. 11 (the Blade).",
+        "notes": "Cloned from 21 curated BG3 Wyll vocal clips.",
     },
     {
         "id": "karlach",
@@ -384,15 +425,17 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         "language_code": "en-GB",
         "persona_prompt": (
             "A towering, battle-scarred tiefling soldier from Baldur's Gate Outer City in her late 20s. "
-            "Husky, gravelly, warm working-class London contralto full of grit, candid profanity, and fierce heart."
+            "Husky, gravelly, warm working-class London contralto full of grit, candid humour, and fierce heart."
         ),
+        "sample_quote": "Draught, boss. I think they just wanted their mum.",
         "master_voice": {
-            "provider": "local_kokoro",
-            "voice_id": "af_Sarah+bf_isabella".lower(),
+            "provider": "qwen_clone",
+            "voice_id": "af_sarah+bf_isabella",
+            "preferred_clip_id": "",
             "gemini_voice": "Vindemiatrix",
             "openai_voice": "coral",
             "elevenlabs_voice_id": "",
-            "speed": 1.01,
+            "speed": 1.0,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -401,7 +444,7 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         },
         "variants": [],
         "reference_wav": None,
-        "notes": "Seen silently in Ch. 2; POV frames Ch. 13 (the Lovers) and Ch. 14 (the Devil).",
+        "notes": "Cloned from 10 curated BG3 Karlach vocal clips (Ch. 13 & Ch. 14).",
     },
     {
         "id": "rhys",
@@ -413,16 +456,18 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         "gender": "male",
         "language_code": "en-GB",
         "persona_prompt": (
-            "A weathered, bitter drow scholar-consort in his middle years; tired, wine-roughened baritone "
+            "A weathered, bitter drow scholar-consort in his middle years; tired, wine-roughened British baritone "
             "oscillating between cynical self-loathing and reluctant paternal tenderness."
         ),
+        "sample_quote": "Hold Accretus properly, child. Waterdeep will not forgive a shaky grip.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bm_george+bm_lewis",
+            "preferred_clip_id": "",
             "gemini_voice": "Algenib",
             "openai_voice": "onyx",
             "elevenlabs_voice_id": "",
-            "speed": 0.94,
+            "speed": 0.96,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -431,7 +476,39 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         },
         "variants": [],
         "reference_wav": None,
-        "notes": "Skye's drow father; speaks in Ch. 4 Accretus flashback.",
+        "notes": "Cloned from curated Rhys Amakiir clips (Ch. 2 & Ch. 4).",
+    },
+    {
+        "id": "reyn_amakiir",
+        "speaker": "REYN AMAKIIR",
+        "display_name": "Lady Reyn Amakiir",
+        "aliases": ["LADY REYN", "LADY AMAKIIR", "REYN"],
+        "tier": "minor_npc",
+        "color": "#a8927b",
+        "gender": "female",
+        "language_code": "en-GB",
+        "persona_prompt": (
+            "An aristocratic Upper City Baldurian noblewoman in her 40s. Cool, clipped, society-polished English RP mezzo "
+            "with brittle poise and anxious calculation."
+        ),
+        "sample_quote": "Stand straight, Skye, and for the love of the gods stop tugging at your collar.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bf_emma",
+            "preferred_clip_id": "",
+            "gemini_voice": "Gacrux",
+            "openai_voice": "sage",
+            "elevenlabs_voice_id": "",
+            "speed": 0.98,
+        },
+        "scratch_voice": {
+            "provider": "local_kokoro",
+            "voice_id": "bf_emma",
+            "speed": 1.0,
+        },
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Skye's human mother ('Reyn', never 'Reyne' per Canon Lock).",
     },
     {
         "id": "dream_guardian",
@@ -443,15 +520,18 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         "gender": "female",
         "language_code": "en-GB",
         "persona_prompt": (
-            "A calm, commanding telepathic guardian with resonant, otherworldly serenity and ancient authority."
+            "A tranquil, resonant telepathic guardian woman in her 30s with a luminous British mezzo voice, "
+            "otherworldly serenity, and calm ancient authority."
         ),
+        "sample_quote": "Do not yield. Your life is not yet spent. Hear my voice and wake.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "af_aoede+bf_emma",
+            "preferred_clip_id": "",
             "gemini_voice": "Sulafat",
             "openai_voice": "sage",
             "elevenlabs_voice_id": "",
-            "speed": 0.93,
+            "speed": 0.95,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -460,7 +540,7 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         },
         "variants": [],
         "reference_wav": None,
-        "notes": "Telepathic presence in Ch. 3 pod and Ch. 9 dream.",
+        "notes": "Telepathic presence in Ch. 3 pod and Ch. 9 dream (`fx_telepathy` bus).",
     },
     {
         "id": "mindflayer",
@@ -472,15 +552,18 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         "gender": "male",
         "language_code": "en-GB",
         "persona_prompt": (
-            "An alien telepathic aberration crooning with cold, wet, hypnotic clinical serenity inside the listener's skull."
+            "An alien telepathic aberration speaking with a cold, low, sibilant, clinical bass-baritone croon "
+            "echoing unnervingly inside the listener's skull."
         ),
+        "sample_quote": "Thrall. Connect the nerves of the transponder. Obey, and live.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "am_onyx+bm_george",
+            "preferred_clip_id": "",
             "gemini_voice": "Charon",
             "openai_voice": "ash",
             "elevenlabs_voice_id": "",
-            "speed": 0.86,
+            "speed": 0.90,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
@@ -489,61 +572,536 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
         },
         "variants": [],
         "reference_wav": None,
-        "notes": "Nautiloid pod scene in Ch. 3.",
+        "notes": "Nautiloid pod and helm scene in Ch. 3 (`fx_telepathy` bus).",
     },
     {
-        "id": "kagha",
-        "speaker": "KAGHA",
-        "display_name": "First Druid Kagha",
-        "aliases": [],
+        "id": "intellect_devourer",
+        "speaker": "INTELLECT DEVOURER",
+        "display_name": "Us (Intellect Devourer)",
+        "aliases": ["US", "INTELLECT DEVOURER (US)"],
         "tier": "minor_npc",
-        "color": "#7b9a5c",
-        "gender": "female",
+        "color": "#a87396",
+        "gender": "neutral",
         "language_code": "en-GB",
-        "persona_prompt": "A severe, tightly wound druid leader with brittle icy authority masking deep fear.",
+        "persona_prompt": "An eager, raspy, high-pitched psionic creature whispering urgently from an exposed skull.",
+        "sample_quote": "Friend! Free us from this cage, and we shall march to the helm together!",
         "master_voice": {
-            "provider": "local_kokoro",
-            "voice_id": "bf_emma+af_kore",
-            "gemini_voice": "Gacrux",
-            "openai_voice": "sage",
+            "provider": "qwen_clone",
+            "voice_id": "am_puck",
+            "preferred_clip_id": "",
+            "gemini_voice": "Puck",
+            "openai_voice": "alloy",
             "elevenlabs_voice_id": "",
-            "speed": 0.97,
+            "speed": 1.0,
         },
         "scratch_voice": {
             "provider": "local_kokoro",
-            "voice_id": "af_kore",
-            "speed": 1.0,
+            "voice_id": "am_puck",
+            "speed": 1.04,
         },
         "variants": [],
         "reference_wav": None,
-        "notes": "POV and antagonist in Ch. 12 (the Idol).",
+        "notes": "Cloned from curated BG3 Intellect Devourer (Us) clips in Ch. 3.",
+    },
+    {
+        "id": "damays",
+        "speaker": "DAMAYS",
+        "display_name": "Damays",
+        "aliases": [],
+        "tier": "minor_npc",
+        "color": "#a66c58",
+        "gender": "male",
+        "language_code": "en-GB",
+        "persona_prompt": "A jittery young tiefling scout armed with a bow, defensive and out of his depth.",
+        "sample_quote": "Keep back! That yellow-skinned thing came right out of the ship!",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "am_liam",
+            "preferred_clip_id": "",
+            "gemini_voice": "Puck",
+            "openai_voice": "echo",
+            "elevenlabs_voice_id": "",
+            "speed": 1.0,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "am_liam", "speed": 1.02},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from BG3 Damays clip (Ch. 6).",
+    },
+    {
+        "id": "nymessa",
+        "speaker": "NYMESSA",
+        "display_name": "Nymessa",
+        "aliases": [],
+        "tier": "minor_npc",
+        "color": "#b87a62",
+        "gender": "female",
+        "language_code": "en-GB",
+        "persona_prompt": "A pragmatic, wary tiefling refugee scout, sharper and steadier than Damays.",
+        "sample_quote": "Lower the bow, Damays. If we leave it hanging there, the goblins will have us all.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bf_isabella",
+            "preferred_clip_id": "",
+            "gemini_voice": "Kore",
+            "openai_voice": "coral",
+            "elevenlabs_voice_id": "",
+            "speed": 1.0,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bf_isabella", "speed": 1.02},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from BG3 Nymessa clip (Ch. 6).",
+    },
+    {
+        "id": "viconia",
+        "speaker": "VICONIA",
+        "display_name": "Mother Superior Viconia DeVir",
+        "aliases": ["VICONIA DEVIR", "MOTHER SUPERIOR"],
+        "tier": "minor_npc",
+        "color": "#7b6c8c",
+        "gender": "female",
+        "language_code": "en-GB",
+        "persona_prompt": (
+            "An imperious Victorian aristocratic British drow Mother Superior in her prime. "
+            "Rich, icy, commanding dark mezzo-contralto dripping with liturgical authority and velvet cruelty."
+        ),
+        "sample_quote": "You cannot lose what you never held, child. Give your name to the Lady of Loss, and rise.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bf_emma+bf_isabella",
+            "preferred_clip_id": "",
+            "gemini_voice": "Gacrux",
+            "openai_voice": "sage",
+            "elevenlabs_voice_id": "",
+            "speed": 0.95,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bf_emma", "speed": 0.96},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Ch. 8 Initiation Interlude & Ch. 14 recalled memory echo.",
+    },
+    {
+        "id": "ren",
+        "speaker": "REN",
+        "display_name": "Ren (Sharran Initiate)",
+        "aliases": ["RENNARD"],
+        "tier": "minor_npc",
+        "color": "#8b94a3",
+        "gender": "neutral",
+        "language_code": "en-GB",
+        "persona_prompt": (
+            "An earnest, breathless young teenaged initiate in a moonlit forest with a gentle, warm, "
+            "androgynous British alto-tenor register, quiet kindness, and fragile courage."
+        ),
+        "sample_quote": "Take the orchid, Jenevelle. Even in the dark, something knows how to bloom.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bf_lily+am_puck",
+            "preferred_clip_id": "",
+            "gemini_voice": "Leda",
+            "openai_voice": "alloy",
+            "elevenlabs_voice_id": "",
+            "speed": 1.0,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bf_lily", "speed": 1.02},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Ch. 8 Initiation Interlude. Canon Lock #41: Ren never carries gendered pronouns in narration.",
+    },
+    {
+        "id": "elminster",
+        "speaker": "ELMINSTER",
+        "display_name": "Elminster Aumar",
+        "aliases": ["ELMINSTER AUMAR"],
+        "tier": "minor_npc",
+        "color": "#948c75",
+        "gender": "male",
+        "language_code": "en-GB",
+        "persona_prompt": "A centuries-old, gravel-voiced sage wizard with grandfatherly Yorkshire-inflected British gravitas and weary fondness.",
+        "sample_quote": "Ah, my boy. Even the Weave itself grows heavy when a mortal tries to carry all of it in his chest.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bm_george",
+            "preferred_clip_id": "",
+            "gemini_voice": "Algenib",
+            "openai_voice": "onyx",
+            "elevenlabs_voice_id": "",
+            "speed": 0.96,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bm_george", "speed": 0.96},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from 4 curated BG3 Elminster clips (Ch. 10).",
+    },
+    {
+        "id": "ulder_ravengard",
+        "speaker": "ULDER RAVENGARD",
+        "display_name": "Grand Duke Ulder Ravengard",
+        "aliases": ["DUKE RAVENGARD", "MARSHAL RAVENGARD", "RAVENGARD"],
+        "tier": "minor_npc",
+        "color": "#9e7b56",
+        "gender": "male",
+        "language_code": "en-GB",
+        "persona_prompt": "A stern, commanding Baldurian Flaming Fist marshal with a deep, booming, disciplined baritone.",
+        "sample_quote": "Look at the man, Wyll. Never look at the stick.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bm_george+am_onyx",
+            "preferred_clip_id": "",
+            "gemini_voice": "Schedar",
+            "openai_voice": "onyx",
+            "elevenlabs_voice_id": "",
+            "speed": 0.96,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bm_george", "speed": 0.97},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from BG3 Ulder Ravengard clips (Ch. 11 & Ch. 14).",
+    },
+    {
+        "id": "aradin",
+        "speaker": "ARADIN",
+        "display_name": "Aradin",
+        "aliases": ["ARADIN BENOIT"],
+        "tier": "minor_npc",
+        "color": "#a37b5c",
+        "gender": "male",
+        "language_code": "en-GB",
+        "persona_prompt": "A panicked, belligerent Northern English mercenary captain with a rough Manchester/Lancashire snarl.",
+        "sample_quote": "Open the bloody gate, Zevlor! There's goblins right on our heels!",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bm_lewis",
+            "preferred_clip_id": "",
+            "gemini_voice": "Orus",
+            "openai_voice": "ash",
+            "elevenlabs_voice_id": "",
+            "speed": 1.02,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bm_lewis", "speed": 1.03},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from 12 curated BG3 Aradin clips (Ch. 11).",
     },
     {
         "id": "zevlor",
         "speaker": "ZEVLOR",
         "display_name": "Zevlor",
-        "aliases": [],
+        "aliases": ["COMMANDER ZEVLOR"],
         "tier": "minor_npc",
         "color": "#b86b52",
         "gender": "male",
         "language_code": "en-GB",
-        "persona_prompt": "A weary, dignified older tiefling commander with a grave, compassionate baritone.",
+        "persona_prompt": "A weary, dignified older tiefling commander with a grave, compassionate British baritone.",
+        "sample_quote": "Find Halsin, or clear the road, and we will walk it on our own feet, behind nobody.",
         "master_voice": {
-            "provider": "local_kokoro",
+            "provider": "qwen_clone",
             "voice_id": "bm_george+bm_daniel",
+            "preferred_clip_id": "",
+            "gemini_voice": "Schedar",
+            "openai_voice": "onyx",
+            "elevenlabs_voice_id": "",
+            "speed": 0.98,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bm_george", "speed": 0.98},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from 12 curated BG3 Zevlor clips (Ch. 11 & Ch. 12).",
+    },
+    {
+        "id": "kanon",
+        "speaker": "KANON",
+        "display_name": "Kanon",
+        "aliases": [],
+        "tier": "minor_npc",
+        "color": "#b57e65",
+        "gender": "male",
+        "language_code": "en-GB",
+        "persona_prompt": "A brave, earnest tiefling tailor-turned-lookout in his late 20s with an urgent, warm British tenor.",
+        "sample_quote": "Get the winch turning! Don't stand there staring, pull!",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "am_liam",
+            "preferred_clip_id": "",
+            "gemini_voice": "Enceladus",
+            "openai_voice": "echo",
+            "elevenlabs_voice_id": "",
+            "speed": 1.01,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "am_liam", "speed": 1.03},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Emerald Grove gate lookout in Ch. 11.",
+    },
+    {
+        "id": "goblin",
+        "speaker": "GOBLIN",
+        "display_name": "Absolutist Goblin",
+        "aliases": ["ABSOLUTIST GOBLIN", "TRUE SOUL GOBLIN", "GOBLIN TRACKER"],
+        "tier": "minor_npc",
+        "color": "#7b8c52",
+        "gender": "male",
+        "language_code": "en-GB",
+        "persona_prompt": "A scrappy, raspy Cockney goblin raider alternating between vicious glee and sudden awestruck terror.",
+        "sample_quote": "Didn't mean no offence, True Soul! We didn't know!",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "am_puck",
+            "preferred_clip_id": "",
+            "gemini_voice": "Puck",
+            "openai_voice": "ash",
+            "elevenlabs_voice_id": "",
+            "speed": 1.02,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "am_puck", "speed": 1.05},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from BG3 Goblin clip (Ch. 11).",
+    },
+    {
+        "id": "kagha",
+        "speaker": "KAGHA",
+        "display_name": "First Druid Kagha",
+        "aliases": ["FIRST DRUID KAGHA"],
+        "tier": "minor_npc",
+        "color": "#7b9a5c",
+        "gender": "female",
+        "language_code": "en-GB",
+        "persona_prompt": "A severe, tightly wound wood-elf druid leader with brittle, icy British authority masking deep fear.",
+        "sample_quote": "When the Rite is sung, the Grove closes. What is inside the thorns is the Grove’s.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bf_emma+af_kore",
+            "preferred_clip_id": "",
+            "gemini_voice": "Gacrux",
+            "openai_voice": "sage",
+            "elevenlabs_voice_id": "",
+            "speed": 0.98,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "af_kore", "speed": 1.0},
+        "variants": [
+            {
+                "id": "kagha_young",
+                "speaker_tag": "KAGHA (YOUNG)",
+                "label": "Young Kagha (Ch. 12 Wren & Viper Flashback)",
+                "voice_id": "bf_alice",
+                "gemini_voice": "Zephyr",
+                "openai_voice": "nova",
+                "speed": 1.03,
+                "persona_prompt": (
+                    "A fierce, grieving young wood-elf girl with a small, taut English voice holding a forked stick over a viper."
+                ),
+            }
+        ],
+        "reference_wav": None,
+        "notes": "Cloned from BG3 Kagha clip (Ch. 12).",
+    },
+    {
+        "id": "halsin",
+        "speaker": "HALSIN",
+        "display_name": "Archdruid Halsin",
+        "aliases": ["FIRST DRUID HALSIN", "ARCHDRUID HALSIN"],
+        "tier": "minor_npc",
+        "color": "#648c58",
+        "gender": "male",
+        "language_code": "en-GB",
+        "persona_prompt": (
+            "A massive, gentle wood-elf archdruid with a deep, unhurried, warm resonant baritone "
+            "like an old river moving through stone."
+        ),
+        "sample_quote": "Whatever is inside the Grove is the Grove’s, little one, and we keep all of it.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bm_daniel+bm_george",
+            "preferred_clip_id": "",
             "gemini_voice": "Schedar",
             "openai_voice": "onyx",
             "elevenlabs_voice_id": "",
             "speed": 0.95,
         },
-        "scratch_voice": {
-            "provider": "local_kokoro",
-            "voice_id": "bm_george",
-            "speed": 0.98,
-        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bm_daniel", "speed": 0.96},
         "variants": [],
         "reference_wav": None,
-        "notes": "Leader of the Elturel tiefling refugees in Ch. 11–12.",
+        "notes": "Ch. 12 Kagha flashback.",
+    },
+    {
+        "id": "rath",
+        "speaker": "RATH",
+        "display_name": "Druid Rath",
+        "aliases": [],
+        "tier": "minor_npc",
+        "color": "#748866",
+        "gender": "male",
+        "language_code": "en-GB",
+        "persona_prompt": "A principled, conflicted middle-aged human druid with a quiet, grave, troubled British baritone.",
+        "sample_quote": "Kagha. Think on what Halsin would say if he stood in this chamber.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bm_daniel",
+            "preferred_clip_id": "",
+            "gemini_voice": "Iapetus",
+            "openai_voice": "echo",
+            "elevenlabs_voice_id": "",
+            "speed": 0.97,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bm_daniel", "speed": 0.98},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Inner sanctum druid in Ch. 12.",
+    },
+    {
+        "id": "jeorna",
+        "speaker": "JEORNA",
+        "display_name": "Jeorna (Sanctum Guard)",
+        "aliases": ["DRUID GUARD", "GREY DRUID"],
+        "tier": "minor_npc",
+        "color": "#7e8a74",
+        "gender": "female",
+        "language_code": "en-GB",
+        "persona_prompt": "A stern, grey-haired older female druid sentinel with flat, unyielding British authority.",
+        "sample_quote": "The commander. No one else. And that one — Kagha wants the one the goblin knelt to.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bf_emma",
+            "preferred_clip_id": "",
+            "gemini_voice": "Gacrux",
+            "openai_voice": "sage",
+            "elevenlabs_voice_id": "",
+            "speed": 0.97,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bf_emma", "speed": 0.98},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Guards the inner sanctum stair in Ch. 12.",
+    },
+    {
+        "id": "arabella",
+        "speaker": "ARABELLA",
+        "display_name": "Arabella",
+        "aliases": [],
+        "tier": "minor_npc",
+        "color": "#c98474",
+        "gender": "female",
+        "language_code": "en-GB",
+        "persona_prompt": (
+            "A nine-year-old tiefling girl with a small, clear Northern English child's voice, "
+            "trying bravely to keep her voice steady while terrified."
+        ),
+        "sample_quote": "Nobody. Nobody sent me, I swear it.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bf_alice",
+            "preferred_clip_id": "",
+            "gemini_voice": "Zephyr",
+            "openai_voice": "nova",
+            "elevenlabs_voice_id": "",
+            "speed": 1.01,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bf_alice", "speed": 1.04},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Ch. 12 inner chamber scene.",
+    },
+    {
+        "id": "mattis",
+        "speaker": "MATTIS",
+        "display_name": "Mattis",
+        "aliases": [],
+        "tier": "minor_npc",
+        "color": "#c99668",
+        "gender": "male",
+        "language_code": "en-GB",
+        "persona_prompt": "A cheeky, quick-talking twelve-year-old tiefling street hawker with theatrical London charm.",
+        "sample_quote": "It’s not mockery, Blade. It’s homage. Second act’s a copper.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "am_puck",
+            "preferred_clip_id": "",
+            "gemini_voice": "Puck",
+            "openai_voice": "alloy",
+            "elevenlabs_voice_id": "",
+            "speed": 1.02,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "am_puck", "speed": 1.05},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from 5 curated BG3 Mattis clips (Ch. 12).",
+    },
+    {
+        "id": "mol",
+        "speaker": "MOL",
+        "display_name": "Mol",
+        "aliases": [],
+        "tier": "minor_npc",
+        "color": "#b85f52",
+        "gender": "female",
+        "language_code": "en-GB",
+        "persona_prompt": "A cool, streetwise sixteen-year-old tiefling ringleader with dry, unimpressed London authority.",
+        "sample_quote": "Commander. The druids have got Arabella up at the pool. They’re saying she had their idol.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bf_lily",
+            "preferred_clip_id": "",
+            "gemini_voice": "Leda",
+            "openai_voice": "coral",
+            "elevenlabs_voice_id": "",
+            "speed": 1.0,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bf_lily", "speed": 1.03},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from 3 curated BG3 Mol clips (Ch. 12).",
+    },
+    {
+        "id": "komira",
+        "speaker": "KOMIRA",
+        "display_name": "Komira",
+        "aliases": [],
+        "tier": "minor_npc",
+        "color": "#b57468",
+        "gender": "female",
+        "language_code": "en-GB",
+        "persona_prompt": "Arabella's distraught, fiercely loving tiefling mother.",
+        "sample_quote": "Arabella! Let me through, that’s my daughter in there!",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bf_isabella",
+            "preferred_clip_id": "",
+            "gemini_voice": "Kore",
+            "openai_voice": "coral",
+            "elevenlabs_voice_id": "",
+            "speed": 1.0,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bf_isabella", "speed": 1.02},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from BG3 Komira clip (Ch. 12).",
+    },
+    {
+        "id": "locke",
+        "speaker": "LOCKE",
+        "display_name": "Locke",
+        "aliases": [],
+        "tier": "minor_npc",
+        "color": "#9c7468",
+        "gender": "male",
+        "language_code": "en-GB",
+        "persona_prompt": "Arabella's anxious, weary tiefling father.",
+        "sample_quote": "Easy, love, easy — Zevlor’s going inside.",
+        "master_voice": {
+            "provider": "qwen_clone",
+            "voice_id": "bm_lewis",
+            "preferred_clip_id": "",
+            "gemini_voice": "Orus",
+            "openai_voice": "echo",
+            "elevenlabs_voice_id": "",
+            "speed": 1.0,
+        },
+        "scratch_voice": {"provider": "local_kokoro", "voice_id": "bm_lewis", "speed": 1.02},
+        "variants": [],
+        "reference_wav": None,
+        "notes": "Cloned from BG3 Locke clips (Ch. 12).",
     },
 ]
 
@@ -551,7 +1109,7 @@ PREBUILT_CAST_PROFILES: list[dict[str, Any]] = [
 def _normalize_speaker_key(name: str) -> str:
     cleaned = name.strip().upper()
     cleaned = cleaned.replace("’", "'")
-    # Strip trailing parenthetical setting tags like (ROBUST), {robust), (CREATIVE) unless AGE/CHILD/YOUNG
+    # Strip trailing parenthetical setting tags like (ROBUST), {robust), (CREATIVE) unless AGE/CHILD/YOUNG/US
     m = re.match(r"^([A-Z0-9' \-]+?)\s*[\(\{]([^\)\}]+)[\)\}]$", cleaned)
     if m:
         base, inner = m.group(1).strip(), m.group(2).strip()
@@ -562,7 +1120,7 @@ def _normalize_speaker_key(name: str) -> str:
 
 
 class CastRegistry:
-    """Manages YTSS cast voices, vault character sheet auto-enrichment, aliases, variants, and reference WAVs."""
+    """Manages YTSS cast voices, vault character sheet auto-enrichment, aliases, variants, and ClipBank anchors."""
 
     def __init__(self, vault_path: Path, media_path: Path):
         self.vault_path = vault_path
@@ -571,9 +1129,48 @@ class CastRegistry:
         self.voices_dir = media_path / "voices"
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         self.voices_dir.mkdir(parents=True, exist_ok=True)
+        self._ensure_synced_profiles()
+
+    def _ensure_synced_profiles(self) -> None:
         if not self.file_path.exists():
-            seeded = self._enrich_from_vault(list(PREBUILT_CAST_PROFILES))
+            seeded = self._enrich_from_vault([dict(p) for p in PREBUILT_CAST_PROFILES])
             self.save_profiles(seeded)
+            return
+
+        # Merge any newly added prebuilt profiles/variants without overwriting user customizations
+        current = self.list_profiles()
+        by_id = {p["id"]: p for p in current}
+        changed = False
+
+        for pre in PREBUILT_CAST_PROFILES:
+            pid = pre["id"]
+            if pid not in by_id:
+                current.append(dict(pre))
+                by_id[pid] = current[-1]
+                changed = True
+            else:
+                existing = by_id[pid]
+                if not existing.get("sample_quote") and pre.get("sample_quote"):
+                    existing["sample_quote"] = pre["sample_quote"]
+                    changed = True
+                # Merge any new variants (e.g. kagha_young)
+                existing_v_ids = {v["id"] for v in existing.get("variants", [])}
+                for v in pre.get("variants", []):
+                    if v["id"] not in existing_v_ids:
+                        existing.setdefault("variants", []).append(dict(v))
+                        changed = True
+                # Upgrade legacy default local_kokoro master_voice to qwen_clone when untouched
+                mv = existing.get("master_voice", {})
+                if mv.get("provider") == "local_kokoro" and not existing.get("user_locked_provider"):
+                    mv["provider"] = pre["master_voice"]["provider"]
+                    changed = True
+                if pre.get("reference_wav") and not existing.get("reference_wav"):
+                    existing["reference_wav"] = pre["reference_wav"]
+                    changed = True
+
+        if changed:
+            enriched = self._enrich_from_vault(current)
+            self.save_profiles(enriched)
 
     def _enrich_from_vault(self, profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
         chars_dir = self.vault_path / "02_Characters"
@@ -591,7 +1188,6 @@ class CastRegistry:
             text = md_file.read_text(encoding="utf-8", errors="ignore")
             stem = md_file.stem.strip()
             key = stem.upper().replace("’", "'")
-            # Extract brief bio excerpt if present
             body_lines = []
             in_front = False
             for idx, line in enumerate(text.splitlines()):
@@ -608,7 +1204,6 @@ class CastRegistry:
                     break
             excerpt = " ".join(body_lines)[:260]
 
-            # Attach vault sheet path to matching prebuilt profile, or add new profile
             matched = False
             for p in profiles:
                 names = [p["speaker"].upper(), p["display_name"].upper()] + [a.upper() for a in p.get("aliases", [])]
@@ -621,6 +1216,7 @@ class CastRegistry:
 
             if not matched and key not in existing_keys and "NECROMANCY" not in key:
                 cid = re.sub(r"[^a-z0-9]+", "_", stem.lower()).strip("_")
+                is_fem = any(w in text.lower() for w in ("she ", "her ", "matron", "drow paladin"))
                 profiles.append(
                     {
                         "id": cid,
@@ -629,20 +1225,22 @@ class CastRegistry:
                         "aliases": [key.split()[0]] if " " in key else [],
                         "tier": "minor_npc",
                         "color": "#8a857a",
-                        "gender": "female" if any(w in text.lower() for w in ("she ", "her ", "matron", "drow paladin")) else "male",
+                        "gender": "female" if is_fem else "male",
                         "language_code": "en-GB",
-                        "persona_prompt": f"Dramatic dark-fantasy voice for {stem}. {excerpt[:160]}",
+                        "persona_prompt": f"Dramatic British dark-fantasy voice for {stem}. {excerpt[:160]}",
+                        "sample_quote": f"Remember who stands before you in the dark.",
                         "master_voice": {
-                            "provider": "local_kokoro",
-                            "voice_id": "bf_isabella" if "she " in text.lower() else "bm_lewis",
-                            "gemini_voice": "Kore" if "she " in text.lower() else "Charon",
-                            "openai_voice": "sage" if "she " in text.lower() else "ash",
+                            "provider": "qwen_clone",
+                            "voice_id": "bf_isabella" if is_fem else "bm_lewis",
+                            "preferred_clip_id": "",
+                            "gemini_voice": "Kore" if is_fem else "Charon",
+                            "openai_voice": "sage" if is_fem else "ash",
                             "elevenlabs_voice_id": "",
                             "speed": 0.98,
                         },
                         "scratch_voice": {
                             "provider": "local_kokoro",
-                            "voice_id": "bf_isabella" if "she " in text.lower() else "bm_lewis",
+                            "voice_id": "bf_isabella" if is_fem else "bm_lewis",
                             "speed": 1.02,
                         },
                         "variants": [],
@@ -655,48 +1253,72 @@ class CastRegistry:
         return profiles
 
     def list_profiles(self) -> list[dict[str, Any]]:
-        try:
-            return json.loads(self.file_path.read_text(encoding="utf-8"))
-        except Exception:
-            return list(PREBUILT_CAST_PROFILES)
+        global _LAST_GOOD_PROFILES
+        with _CAST_FILE_LOCK:
+            try:
+                data = json.loads(self.file_path.read_text(encoding="utf-8"))
+                if isinstance(data, list) and data:
+                    _LAST_GOOD_PROFILES = data
+                    return data
+            except Exception:
+                pass
+            if _LAST_GOOD_PROFILES:
+                return [dict(p) for p in _LAST_GOOD_PROFILES]
+            return [dict(p) for p in PREBUILT_CAST_PROFILES]
 
     def save_profiles(self, profiles: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        self.file_path.write_text(json.dumps(profiles, indent=2, ensure_ascii=False), encoding="utf-8")
-        return profiles
+        global _LAST_GOOD_PROFILES
+        with _CAST_FILE_LOCK:
+            payload = json.dumps(profiles, indent=2, ensure_ascii=False)
+            tmp_path = self.file_path.with_suffix(".json.tmp")
+            tmp_path.write_text(payload, encoding="utf-8")
+            os.replace(str(tmp_path), str(self.file_path))
+            _LAST_GOOD_PROFILES = profiles
+            return profiles
 
     def update_profile(self, profile_id: str, patch: dict[str, Any]) -> dict[str, Any]:
-        profiles = self.list_profiles()
-        for idx, p in enumerate(profiles):
-            if p["id"] == profile_id:
-                merged = {**p, **patch}
-                profiles[idx] = merged
-                self.save_profiles(profiles)
-                return merged
-        # Create new cast member if not found
-        patch.setdefault("id", profile_id)
-        profiles.append(patch)
-        self.save_profiles(profiles)
-        return patch
+        with _CAST_FILE_LOCK:
+            profiles = self.list_profiles()
+            for idx, p in enumerate(profiles):
+                if p["id"] == profile_id:
+                    if "master_voice" in patch:
+                        patch["user_locked_provider"] = True
+                    merged = {**p, **patch}
+                    profiles[idx] = merged
+                    self.save_profiles(profiles)
+                    return merged
+            patch.setdefault("id", profile_id)
+            profiles.append(patch)
+            self.save_profiles(profiles)
+            return patch
 
     def resolve_speaker(self, raw_speaker: str) -> dict[str, Any]:
         norm = _normalize_speaker_key(raw_speaker)
         profiles = self.list_profiles()
 
-        # 1. Check variant tags first (e.g. "WYLL (AGE 10)", "THE WANTING")
+        # 1. Check variant tags first (e.g. "WYLL (AGE 10)", "SKYE (AGE 16)", "THE WANTING")
         for p in profiles:
             for v in p.get("variants", []):
                 if v.get("speaker_tag", "").upper() == norm:
                     resolved = dict(p)
                     resolved["active_variant"] = v
+                    resolved["clip_character_id"] = v["id"]
                     resolved["canonical_speaker"] = v["speaker_tag"]
+                    resolved["display_name"] = f"{p['display_name']} — {v['label']}"
                     resolved["master_voice"] = {
                         **p["master_voice"],
                         "voice_id": v.get("voice_id", p["master_voice"]["voice_id"]),
-                        "gemini_voice": v.get("gemini_voice", p["master_voice"].get("gemini_voice", "Kore")),
-                        "openai_voice": v.get("openai_voice", p["master_voice"].get("openai_voice", "sage")),
+                        "preferred_clip_id": v.get("preferred_clip_id", ""),
+                        "gemini_voice": v.get("gemini_voice", p["master_voice"].get("gemini_voice", "Aoede")),
+                        "gemini_model": v.get("gemini_model", p["master_voice"].get("gemini_model", "gemini-3.8-flash-tts")),
+                        "elevenlabs_model": v.get("elevenlabs_model", p["master_voice"].get("elevenlabs_model", "eleven_v4")),
+                        "openai_voice": v.get("openai_voice", p["master_voice"].get("openai_voice", "fable")),
+                        "openai_model": v.get("openai_model", p["master_voice"].get("openai_model", "gpt-audio-1.5")),
                         "speed": v.get("speed", p["master_voice"].get("speed", 1.0)),
+                        "pitch_semitones": v.get("pitch_semitones", p["master_voice"].get("pitch_semitones", 0.0)),
                     }
                     resolved["persona_prompt"] = v.get("persona_prompt", p["persona_prompt"])
+                    resolved["reference_wav"] = v.get("reference_wav")
                     return resolved
 
         # 2. Direct speaker or alias match
@@ -704,6 +1326,7 @@ class CastRegistry:
             candidates = [p["speaker"].upper(), p["display_name"].upper()] + [a.upper() for a in p.get("aliases", [])]
             if norm in candidates:
                 resolved = dict(p)
+                resolved["clip_character_id"] = p["id"]
                 resolved["canonical_speaker"] = p["speaker"]
                 return resolved
 
@@ -711,13 +1334,16 @@ class CastRegistry:
         if norm.startswith("NARRATOR"):
             p0 = next((p for p in profiles if p["id"] == "narrator"), profiles[0])
             resolved = dict(p0)
+            resolved["clip_character_id"] = "narrator"
             resolved["canonical_speaker"] = "NARRATOR"
             return resolved
 
-        # 4. Fallback auto-assigned minor NPC voice so uncast speakers still synthesize cleanly
+        # 4. Fallback auto-assigned minor NPC voice
         fallback_voice = "bm_lewis" if hash(norm) % 2 == 0 else "bf_alice"
+        cid = f"auto_{re.sub(r'[^a-z0-9]+', '_', norm.lower()).strip('_')}"
         return {
-            "id": f"auto_{re.sub(r'[^a-z0-9]+', '_', norm.lower()).strip('_')}",
+            "id": cid,
+            "clip_character_id": cid,
             "speaker": norm,
             "canonical_speaker": norm,
             "display_name": raw_speaker.strip().title(),
@@ -726,10 +1352,11 @@ class CastRegistry:
             "color": "#8a857a",
             "gender": "neutral",
             "language_code": "en-GB",
-            "persona_prompt": f"Expressive dark-fantasy supporting character voice for {raw_speaker}.",
+            "persona_prompt": f"Expressive British dark-fantasy supporting character voice for {raw_speaker}.",
             "master_voice": {
-                "provider": "local_kokoro",
+                "provider": "qwen_voicedesign",
                 "voice_id": fallback_voice,
+                "preferred_clip_id": "",
                 "gemini_voice": "Puck",
                 "openai_voice": "ash",
                 "elevenlabs_voice_id": "",

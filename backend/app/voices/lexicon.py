@@ -24,7 +24,7 @@ DEFAULT_LEXICON_ENTRIES: list[dict[str, Any]] = [
         "phonetic": "Kee-on-thar",
         "ipa": "kiˈɒnθɑːr",
         "category": "Forgotten Realms",
-        "notes": "River running through Elturel and Baldur's Gate (also catches Ch. 11 Chiontar typo).",
+        "notes": "River running through Elturel and Baldur's Gate.",
         "enabled": True,
     },
     {
@@ -68,6 +68,16 @@ DEFAULT_LEXICON_ENTRIES: list[dict[str, Any]] = [
         "enabled": True,
     },
     {
+        "id": "creche",
+        "term": "crèche",
+        "variants": ["crèches"],
+        "phonetic": "kresh",
+        "ipa": "krɛʃ",
+        "category": "Githyanki",
+        "notes": "Githyanki hatchery fortress.",
+        "enabled": True,
+    },
+    {
         "id": "vlaakith",
         "term": "Vlaakith",
         "variants": [],
@@ -88,6 +98,56 @@ DEFAULT_LEXICON_ENTRIES: list[dict[str, Any]] = [
         "enabled": True,
     },
     {
+        "id": "zaithisk",
+        "term": "zaith'isk",
+        "variants": ["zaith’isk", "zaithisk", "Zaith'isk"],
+        "phonetic": "zay-thisk",
+        "ipa": "ˈzeɪθɪsk",
+        "category": "Githyanki",
+        "notes": "Githyanki extraction device.",
+        "enabled": True,
+    },
+    {
+        "id": "ghaik",
+        "term": "ghaik",
+        "variants": ["Ghaik"],
+        "phonetic": "gayk",
+        "ipa": "ɡeɪk",
+        "category": "Githyanki",
+        "notes": "Githyanki term for illithids/mind flayers.",
+        "enabled": True,
+    },
+    {
+        "id": "istik",
+        "term": "istik",
+        "variants": ["Istik"],
+        "phonetic": "iss-tik",
+        "ipa": "ˈɪstɪk",
+        "category": "Githyanki",
+        "notes": "Githyanki term for outsiders/foreigners.",
+        "enabled": True,
+    },
+    {
+        "id": "tskva",
+        "term": "tsk'va",
+        "variants": ["tsk’va", "Tsk'va", "Tsk’va"],
+        "phonetic": "tisk-vah",
+        "ipa": "tɪskˈvɑː",
+        "category": "Githyanki",
+        "notes": "Githyanki exclamation.",
+        "enabled": True,
+    },
+    {
+        "id": "kithrak",
+        "term": "kith'rak",
+        "variants": ["kith’rak", "Kith'rak"],
+        "phonetic": "kith-rak",
+        "ipa": "ˈkɪθræk",
+        "category": "Githyanki",
+        "notes": "Githyanki dragon-rider commander rank.",
+        "enabled": True,
+    },
+    {
         "id": "szass_tam",
         "term": "Szass Tam",
         "variants": [],
@@ -100,7 +160,7 @@ DEFAULT_LEXICON_ENTRIES: list[dict[str, Any]] = [
     {
         "id": "illithid",
         "term": "illithid",
-        "variants": ["Illithid"],
+        "variants": ["Illithid", "illithids"],
         "phonetic": "ih-lith-id",
         "ipa": "ɪˈlɪθɪd",
         "category": "Forgotten Realms",
@@ -128,19 +188,19 @@ DEFAULT_LEXICON_ENTRIES: list[dict[str, Any]] = [
         "enabled": True,
     },
     {
-        "id": "sannish",
-        "term": "sannish",
-        "variants": ["Sannish"],
-        "phonetic": "san-ish",
-        "ipa": "ˈsænɪʃ",
+        "id": "mordayn",
+        "term": "mordayn",
+        "variants": ["Mordayn"],
+        "phonetic": "mor-dayn",
+        "ipa": "ˈmɔːrdeɪn",
         "category": "Forgotten Realms",
-        "notes": "Dock Ward wolf's-milk & desert-plant euphoric narcotic.",
+        "notes": "Dock Ward dreammist narcotic powder (settled per Canon Lock 2026-10-01; supersedes retired sannish).",
         "enabled": True,
     },
     {
         "id": "khelben_arunsun",
         "term": "Khelben Arunsun",
-        "variants": [],
+        "variants": ["Arunsun"],
         "phonetic": "Kel-ben Ah-run-sun",
         "ipa": "ˈkɛlbɛn əˈrʌnsʌn",
         "category": "Forgotten Realms",
@@ -148,20 +208,90 @@ DEFAULT_LEXICON_ENTRIES: list[dict[str, Any]] = [
         "enabled": True,
     },
     {
+        "id": "selune",
+        "term": "Selûne",
+        "variants": ["Selune"],
+        "phonetic": "Seh-loo-nay",
+        "ipa": "sɛˈluːneɪ",
+        "category": "Forgotten Realms",
+        "notes": "Moonmaiden goddess.",
+        "enabled": True,
+    },
+    {
+        "id": "mystryl",
+        "term": "Mystryl",
+        "variants": [],
+        "phonetic": "Miss-tril",
+        "ipa": "ˈmɪstrɪl",
+        "category": "Forgotten Realms",
+        "notes": "Netherese goddess of magic prior to Karsus's Folly.",
+        "enabled": True,
+    },
+    {
+        "id": "elturel",
+        "term": "Elturel",
+        "variants": [],
+        "phonetic": "El-tuh-rel",
+        "ipa": "ˌɛltəˈrɛl",
+        "category": "Forgotten Realms",
+        "notes": "Holy city of Elturgard.",
+        "enabled": True,
+    },
+    {
+        "id": "viconia_devir",
+        "term": "Viconia DeVir",
+        "variants": ["Viconia"],
+        "phonetic": "Vih-koh-nee-ah Deh-veer",
+        "ipa": "vɪˈkoʊniə dɛˈvɪər",
+        "category": "BG3 Canon",
+        "notes": "Mother Superior of the House of Grief.",
+        "enabled": True,
+    },
+    {
+        "id": "ancunin",
+        "term": "Ancunín",
+        "variants": ["Ancunin"],
+        "phonetic": "An-koo-neen",
+        "ipa": "ænˈkuːniːn",
+        "category": "BG3 Canon",
+        "notes": "Astarion's surname.",
+        "enabled": True,
+    },
+    {
+        "id": "dekarios",
+        "term": "Dekarios",
+        "variants": [],
+        "phonetic": "Deh-kar-ee-ohs",
+        "ipa": "dɛˈkɑːrioʊs",
+        "category": "BG3 Canon",
+        "notes": "Gale's surname.",
+        "enabled": True,
+    },
+    {
+        "id": "jenevelle",
+        "term": "Jenevelle",
+        "variants": [],
+        "phonetic": "Jen-eh-vel",
+        "ipa": "ˈdʒɛnəvɛl",
+        "category": "BG3 Canon",
+        "notes": "Shadowheart's birth name.",
+        "enabled": True,
+    },
+    {
         "id": "eleah_lovari",
         "term": "Eleah Lovari",
         "variants": ["Eleah"],
-        "phonetic": "Eh-lee-ah Loh-vah-ree",
-        "ipa": "ɛˈliːə loʊˈvɑːri",
+        "phonetic": "El-yah loh-Vah-ree",
+        "ipa": "ˈɛljə loʊˈvɑːri",
         "category": "Original Character (Editable)",
-        "notes": "Tiefling sorceress; adjust phonetic to 'Eh-lay-ah' if you prefer!",
+        "notes": "2-syllable El/ia ('El-yah') + 3-syllable Lo/va/ree ('loh-Vah-ree').",
         "enabled": True,
     },
     {
         "id": "amakiir",
         "term": "Amakiir",
         "variants": [],
-        "phonetic": "Ah-mah-keer",
+        "phonetic": "amah-keer",
         "ipa": "ˌɑːməˈkɪər",
         "category": "Original Character (Editable)",
         "notes": "Skye and Lady Reyn's noble Baldurian/elven house ('Gemflower').",
@@ -218,6 +348,26 @@ class PronunciationLexicon:
         self.file_path.parent.mkdir(parents=True, exist_ok=True)
         if not self.file_path.exists():
             self.save_entries(DEFAULT_LEXICON_ENTRIES)
+        else:
+            self._migrate_canon_entries()
+
+    def _migrate_canon_entries(self) -> None:
+        """Ensure retired Canon Lock terms (sannish) are replaced with mordayn and new BG3/Gith entries exist."""
+        entries = self.list_entries()
+        changed = False
+        filtered = []
+        for e in entries:
+            if e.get("id") == "sannish":
+                changed = True
+                continue
+            filtered.append(e)
+        existing_ids = {e.get("id") for e in filtered}
+        for d in DEFAULT_LEXICON_ENTRIES:
+            if d["id"] not in existing_ids:
+                filtered.append(dict(d))
+                changed = True
+        if changed:
+            self.save_entries(filtered)
 
     def list_entries(self) -> list[dict[str, Any]]:
         try:
@@ -253,13 +403,11 @@ class PronunciationLexicon:
         applied: list[str] = []
         result = text
 
-        # Expand multi-word terms first so "Eleah Lovari" replaces before bare "Eleah"
         pairs: list[tuple[str, str, str]] = []
         for entry in entries:
             phonetic = entry["phonetic"].strip()
             full_term = entry["term"].strip()
             pairs.append((full_term, phonetic, entry["term"]))
-            # For single-word variants (like "Eleah" from "Eleah Lovari"), derive first-token phonetic if needed
             phon_parts = phonetic.split()
             term_parts = full_term.split()
             for v in entry.get("variants", []):
@@ -276,7 +424,13 @@ class PronunciationLexicon:
         for surface, replacement, label in pairs:
             pattern = re.compile(rf"(?<![A-Za-zÀ-ÿ]){re.escape(surface)}(?![A-Za-zÀ-ÿ])", re.IGNORECASE)
             if pattern.search(result):
-                result = pattern.sub(replacement, result)
+                def _repl(m: re.Match[str], rep: str = replacement) -> str:
+                    # Handle plural 'illithids' -> 'ih-lith-ids' if variant matched
+                    if m.group(0).lower().endswith("s") and not rep.lower().endswith("s") and m.group(0).lower() == "illithids":
+                        return rep + "s"
+                    return rep
+
+                result = pattern.sub(_repl, result)
                 if label not in applied:
                     applied.append(label)
 

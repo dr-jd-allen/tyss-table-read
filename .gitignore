@@ -1,20 +1,37 @@
 # Virtual environments & dependencies
 .venv/
+.venv-gpu/
 venv/
 __pycache__/
 *.pyc
 node_modules/
 frontend/dist/
 
-# Machine-local secrets & paths
+# Machine-local secrets, configs & paths
 .env
-.env.local
+.env.*
+!.env.example
+runtime_overrides.json
+*.key
+*.pem
 
-# Heavy media & model weights (always live in MEDIA_PATH outside git/vault)
+# Heavy media, game archives & model weights (always live in MEDIA_PATH outside git/vault)
 *.wav
 *.mp3
 *.flac
+*.ogg
+*.m4a
+*.wem
+*.pak
 *.onnx
 *.bin
+*.safetensors
+*.pt
+*.pth
+*.db
+*.sqlite*
+*.zip
+*.tar
+*.7z
 .DS_Store
 Thumbs.db

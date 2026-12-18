@@ -18,9 +18,11 @@ SPEAKER_LINE_RE = re.compile(
 SPEAKER_INSIDE_BOLD_RE = re.compile(
     r"^\*\*([A-Za-z0-9'’ \-_\(\)\{\}]+?):\*\*\s*(.*)$"
 )
-# Heading speaker announcement: "# NARRATOR (Robust): [Slow] Title" or "## [Strong emphasis] Part One..."
+# Heading speaker announcement: "# NARRATOR (Robust): [Slow] Title", "### NARRATOR [Compelling] Text", or "## [Strong emphasis] Part One..."
 HEADING_RE = re.compile(r"^(#{1,4})\s+(.*)$")
-HEADING_SPEAKER_RE = re.compile(r"^([A-Z][A-Z0-9'’ \-_\(\)]+?)\s*:\s*(.*)$")
+HEADING_SPEAKER_RE = re.compile(
+    r"^([A-Z][A-Za-z0-9'’ \-_\(\)\{\}]*?)(?:\s*:\s*|\s+(?=\[))(.*)$"
+)
 
 # Bracket tags like [Contextualizing; sensory] or malformed [Pause[]
 BRACKET_TAG_RE = re.compile(r"\[([^\[\]]+?)\](?:\[\])?")
@@ -227,7 +229,7 @@ def parse_script_markdown(raw_md: str, filename: str = "script.md") -> dict[str,
 
     for raw_line in body.splitlines():
         line = raw_line.strip()
-        if not line or line == "---" or line.startswith(">"):
+        if not line or line == "---" or line.startswith(">") or line == "(no newline at end of file)":
             continue
 
         # Check markdown headings (spoken title cards / legal boilerplate)
@@ -235,8 +237,17 @@ def parse_script_markdown(raw_md: str, filename: str = "script.md") -> dict[str,
         if hm:
             h_content = hm.group(2).strip()
             hsm = HEADING_SPEAKER_RE.match(h_content)
-            if hsm:
-                raw_spk = hsm.group(1).strip()
+            if hsm and (
+                hsm.group(1).upper().startswith("NARRATOR")
+                or hsm.group(1).upper().startswith("THE ")
+                or hsm.group(1).isupper()
+            ):
+                raw_spk = re.sub(
+                    r"\s*[\(\{](robust|natural|creative)[\)\}]\s*",
+                    "",
+                    hsm.group(1),
+                    flags=re.IGNORECASE,
+                ).strip()
                 rest = hsm.group(2).strip()
             else:
                 raw_spk = "NARRATOR"

@@ -1,33 +1,67 @@
 from __future__ import annotations
 
 import base64
+import io
 import time
 from typing import Any
 
+import numpy as np
+import soundfile as sf
 from google import genai
+from google.genai import types
 
 from app.voices.providers.base import TTSResult
+
+GEMINI_MODELS = [
+    {"id": "gemini-3.8-flash-tts", "label": "Gemini 3.8 Flash TTS (Latest Frontier)"},
+    {"id": "gemini-2.5-pro-preview-tts", "label": "Gemini 2.5 Pro TTS (High-Depth Studio Pro)"},
+    {"id": "gemini-3.1-flash-tts-preview", "label": "Gemini 3.1 Flash TTS"},
+    {"id": "gemini-3.8-flash-lite-tts", "label": "Gemini 3.8 Flash Lite TTS (Fast)"},
+]
 
 
 GEMINI_PREBUILT_VOICES = [
     "Aoede",
+    "Sulafat",
+    "Despina",
     "Kore",
     "Leda",
     "Zephyr",
-    "Charon",
-    "Fenrir",
-    "Orus",
-    "Puck",
     "Callirrhoe",
-    "Despina",
-    "Iapetus",
-    "Enceladus",
+    "Autonoe",
+    "Erinome",
+    "Laomedeia",
+    "Achernar",
     "Vindemiatrix",
+    "Pulcherrima",
+    "Charon",
+    "Orus",
+    "Fenrir",
     "Algenib",
-    "Sulafat",
     "Gacrux",
     "Schedar",
+    "Sadaltager",
+    "Rasalgethi",
+    "Iapetus",
+    "Enceladus",
+    "Alnilam",
+    "Algieba",
+    "Umbriel",
+    "Puck",
+    "Achird",
+    "Zubenelgenubi",
+    "Sadachbia",
 ]
+
+
+def _ensure_wav_container(raw_bytes: bytes, sample_rate: int = 24000) -> bytes:
+    """Wrap raw L16 PCM bytes in a WAV container if not already RIFF WAV."""
+    if raw_bytes[:4] == b"RIFF":
+        return raw_bytes
+    samples = np.frombuffer(raw_bytes, dtype=np.int16)
+    buf = io.BytesIO()
+    sf.write(buf, samples, sample_rate, format="WAV", subtype="PCM_16")
+    return buf.getvalue()
 
 
 def synthesize_gemini_tts(
@@ -35,59 +69,101 @@ def synthesize_gemini_tts(
     style: str,
     voice_name_or_id: str,
     api_key: str,
+    model_id: str = "gemini-3.8-flash-tts",
+    language_code: str = "en-GB",
+    dialect_hint: str = "",
     scratch_mode: bool = False,
     lexicon_applied: list[str] | None = None,
 ) -> TTSResult:
     """
-    Synthesize expressive speech using Gemini 3.8 TTS (Interactions API v1beta)
-    with speech_metadata style annotations and inline angle-bracket vocal/pause tags.
+    Synthesize expressive speech using Gemini 3.8 Flash TTS (Interactions API) or
+    Gemini 2.5 Pro Preview TTS / 3.1 Flash TTS (GenerateContent AUDIO modality).
     """
     if not api_key:
         raise ValueError("GEMINI_API_KEY is not configured. Add it in Settings or .env.")
 
-    model_name = "gemini-3.8-flash-lite-tts" if scratch_mode else "gemini-3.8-flash-tts"
+    chosen_model = "gemini-3.8-flash-lite-tts" if scratch_mode else (model_id or "gemini-3.8-flash-tts").strip()
+    effective_voice = (voice_name_or_id or "Aoede").strip()
+    effective_style = (style or "natural, expressive").strip()
+    if dialect_hint and dialect_hint.lower() not in effective_style.lower():
+        effective_style = f"{dialect_hint}; {effective_style}"
     t0 = time.perf_counter()
 
     client = genai.Client(api_key=api_key, http_options={"api_version": "v1beta"})
-    interaction = client.interactions.create(
-        model=model_name,
-        input=[
-            {
-                "type": "user_input",
-                "content": [
-                    {
-                        "type": "text",
-                        "text": spoken_with_tags,
-                        "annotations": [
-                            {
-                                "type": "speech_metadata",
-                                "style": style or "natural, expressive",
-                            }
-                        ],
-                    }
-                ],
-            }
-        ],
-        response_format={"type": "audio"},
-        generation_config={
-            "speech_config": [
-                {"voice": voice_name_or_id or "Kore"},
-            ]
-        },
-    )
 
-    if not interaction.output_audio or not interaction.output_audio.data:
-        raise RuntimeError("Gemini 3.8 TTS returned no audio payload.")
+    if chosen_model.startswith("gemini-3.8"):
+        speech_entry: dict[str, Any] = {"voice": effective_voice}
+        if language_code:
+            speech_entry["language_code"] = language_code
+        interaction = None
+        last_err: Exception | None = None
+        for attempt in range(4):
+            try:
+                interaction = client.interactions.create(
+                    model=chosen_model,
+                    input=[
+                        {
+                            "type": "user_input",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": spoken_with_tags,
+                                    "annotations": [
+                                        {
+                                            "type": "speech_metadata",
+                                            "style": effective_style,
+                                        }
+                                    ],
+                                }
+                            ],
+                        }
+                    ],
+                    response_format={"type": "audio"},
+                    generation_config={
+                        "speech_config": [speech_entry if attempt < 2 else {"voice": effective_voice}],
+                    },
+                )
+                if interaction and interaction.output_audio and interaction.output_audio.data:
+                    break
+            except Exception as exc:
+                last_err = exc
+                time.sleep(2.0 * (attempt + 1))
+        if not interaction or not interaction.output_audio or not interaction.output_audio.data:
+            if last_err:
+                raise last_err
+            raise RuntimeError(f"{chosen_model} returned no audio payload.")
+        raw_audio = base64.b64decode(interaction.output_audio.data)
+        wav_bytes = _ensure_wav_container(raw_audio, 24000)
+    else:
+        prompt = (
+            f"Read the following audiobook line verbatim in a {effective_style} tone: "
+            f"{spoken_with_tags}"
+        )
+        resp = client.models.generate_content(
+            model=chosen_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_modalities=["AUDIO"],
+                speech_config=types.SpeechConfig(
+                    language_code=language_code or None,
+                    voice_config=types.VoiceConfig(
+                        prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=effective_voice)
+                    ),
+                ),
+            ),
+        )
+        part = resp.candidates[0].content.parts[0].inline_data
+        raw_audio = part.data if isinstance(part.data, bytes) else base64.b64decode(part.data)
+        wav_bytes = _ensure_wav_container(raw_audio, 24000)
 
-    wav_bytes = base64.b64decode(interaction.output_audio.data)
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
 
     return TTSResult(
         wav_bytes=wav_bytes,
         sample_rate=24000,
         provider="gemini_tts",
-        model=model_name,
-        voice_id=voice_name_or_id or "Kore",
+        model=chosen_model,
+        voice_id=effective_voice,
         latency_ms=elapsed_ms,
         lexicon_applied=lexicon_applied or [],
     )

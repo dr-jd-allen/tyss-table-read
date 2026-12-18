@@ -14,16 +14,17 @@ interface ExportModalProps {
 
 export function ExportModal({ open, onClose, manifest, isExporting, onRunExport }: ExportModalProps) {
   return (
-    <ModalDialog open={open} title="BandLab Stems + Audacity Non-Destructive Timeline Export" onClose={onClose}>
+    <ModalDialog open={open} title="Master Mix, BandLab Stems & Audacity Timeline Bounce" onClose={onClose}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', maxWidth: 590 }}>
-          Generates silence-trimmed, <code>-18.0 LUFS</code> loudness-matched <code>00:00.000</code> WAV stems capped
-          under BandLab&apos;s 16-track limit (splitting <code>FX_INTERNAL</code> and <code>FX_TELEPATHY</code> onto
-          dedicated reverb/echo tracks), plus Audacity <code>.lof</code> &amp; <code>.labels.txt</code> manifests.
+        <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--text-secondary)', maxWidth: 600 }}>
+          Renders your sample-accurate Multi-Track Timeline into a finished stereo <strong>Master Mix</strong> (with wet{' '}
+          <code>FX_INTERNAL</code> / <code>FX_TELEPATHY</code>, <code>SFX</code>, and dialogue-ducked{' '}
+          <code>SCORE</code>), plus <code>00:00.000</code>-aligned BandLab WAV stems and Audacity <code>.lof</code> /{' '}
+          <code>.labels.txt</code> manifests.
         </p>
 
         <button type="button" className="btn btn-primary" disabled={isExporting} onClick={() => void onRunExport()}>
-          <Download size={15} /> {isExporting ? 'Assembling Stems…' : 'Assemble & Write to Media Dir'}
+          <Download size={15} /> {isExporting ? 'Bouncing Master & Stems…' : 'Bounce Master & Stems'}
         </button>
       </div>
 
@@ -46,7 +47,7 @@ export function ExportModal({ open, onClose, manifest, isExporting, onRunExport 
               <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: '0.88rem' }}>
                 <CheckCircle2 size={16} style={{ color: 'var(--verdigris)' }} />
                 <span>
-                  Exported {manifest.bandlab_stem_count} BandLab tracks ({manifest.total_duration_sec}s) · Logged to
+                  Bounced {manifest.bandlab_stem_count} stems ({manifest.total_duration_sec}s) · Logged to
                   `07_References/Media Registry.md`
                 </span>
               </div>
@@ -65,13 +66,26 @@ export function ExportModal({ open, onClose, manifest, isExporting, onRunExport 
             </a>
           </div>
 
+          {manifest.master_mp3 && (
+            <div>
+              <div style={{ fontSize: '0.79rem', fontWeight: 600, marginBottom: 5, color: 'var(--accent)' }}>
+                Finished Stereo Master Mix — Dialogue + Wet FX + SFX + Ducked Score ({manifest.master_mp3})
+              </div>
+              <audio
+                controls
+                style={{ width: '100%', height: 36 }}
+                src={`/api/media/exports/${encodeURIComponent(manifest.export_folder_name)}/${encodeURIComponent(manifest.master_mp3)}`}
+              />
+            </div>
+          )}
+
           <div>
-            <div style={{ fontSize: '0.78rem', fontWeight: 600, marginBottom: 6 }}>
-              Dry Reference Composite ({manifest.composite_mp3})
+            <div style={{ fontSize: '0.78rem', fontWeight: 600, marginBottom: 5 }}>
+              Dry Dialogue Reference Composite ({manifest.composite_mp3})
             </div>
             <audio
               controls
-              style={{ width: '100%', height: 36 }}
+              style={{ width: '100%', height: 34 }}
               src={`/api/media/exports/${encodeURIComponent(manifest.export_folder_name)}/${encodeURIComponent(manifest.composite_mp3)}`}
             />
           </div>
@@ -162,6 +176,7 @@ export function SettingsModal({ open, onClose, onSaved, onNotify }: SettingsModa
         gemini: Boolean(s.has_gemini_api_key),
         anthropic: Boolean(s.has_anthropic_api_key),
         openai: Boolean(s.has_openai_api_key),
+        openaiAdmin: Boolean(s.openai_key_is_admin),
         eleven: Boolean(s.has_elevenlabs_api_key),
       });
     });
@@ -195,11 +210,11 @@ export function SettingsModal({ open, onClose, onSaved, onNotify }: SettingsModa
   };
 
   return (
-    <ModalDialog open={open} title="Studio Paths, Local GPU Servers & API Credentials" onClose={onClose}>
+    <ModalDialog open={open} title="Studio Paths, Local RTX 5080 Engine & Optional Cloud Keys" onClose={onClose}>
       <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
-        On <code>spinwheel-pc</code>, point <code>VAULT_PATH</code> to <code>C:\neuroprint\obsidian-tyss</code> and{' '}
-        <code>MEDIA_PATH</code> to <code>C:\neuroprint\tyss-media</code>. The backend blocks any path that places audio
-        inside your synced Obsidian vault.
+        On <code>spinwheel-pc</code>, <code>VAULT_PATH</code> points to <code>C:\neuroprint\obsidian-tyss</code> and{' '}
+        <code>MEDIA_PATH</code> points to <code>C:\neuroprint\tyss-media</code>. The backend blocks any path that places
+        audio inside your synced Obsidian vault.
       </p>
 
       <div className="field-grid">
@@ -225,41 +240,111 @@ export function SettingsModal({ open, onClose, onSaved, onNotify }: SettingsModa
 
       <div className="field-grid">
         <label className="field-label">
-          <span>Gemini API Key {statusFlags.gemini ? '(Configured)' : '(Not set)'}</span>
+          <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>Gemini API Key</span>
+            <span
+              style={{
+                fontSize: '0.72rem',
+                fontFamily: 'var(--font-mono)',
+                color: statusFlags.gemini ? 'var(--verdigris)' : 'var(--text-muted)',
+              }}
+            >
+              {statusFlags.gemini ? '✓ Saved on disk' : 'Not set'}
+            </span>
+          </span>
           <input
             type="password"
             className="text-input mono-input"
-            placeholder="Paste AI Studio key to update…"
+            placeholder={
+              statusFlags.gemini
+                ? '•••••••••••••••• (Saved — leave blank to keep)'
+                : 'Paste Gemini API key…'
+            }
             value={geminiKey}
             onChange={(e) => setGeminiKey(e.target.value)}
           />
         </label>
         <label className="field-label">
-          <span>Anthropic API Key {statusFlags.anthropic ? '(Configured)' : '(Not set)'}</span>
+          <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>Anthropic API Key</span>
+            <span
+              style={{
+                fontSize: '0.72rem',
+                fontFamily: 'var(--font-mono)',
+                color: statusFlags.anthropic ? 'var(--verdigris)' : 'var(--text-muted)',
+              }}
+            >
+              {statusFlags.anthropic ? '✓ Saved on disk' : 'Not set'}
+            </span>
+          </span>
           <input
             type="password"
             className="text-input mono-input"
-            placeholder="Paste Claude key to update…"
+            placeholder={
+              statusFlags.anthropic
+                ? '•••••••••••••••• (Saved — leave blank to keep)'
+                : 'Paste Anthropic API key…'
+            }
             value={anthropicKey}
             onChange={(e) => setAnthropicKey(e.target.value)}
           />
         </label>
         <label className="field-label">
-          <span>OpenAI Project Key {statusFlags.openai ? '(Configured)' : '(Not set)'}</span>
+          <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+            <span>OpenAI Project Key</span>
+            <span
+              style={{
+                fontSize: '0.72rem',
+                fontFamily: 'var(--font-mono)',
+                color: statusFlags.openai
+                  ? 'var(--verdigris)'
+                  : statusFlags.openaiAdmin
+                    ? 'var(--cinnabar)'
+                    : 'var(--text-muted)',
+              }}
+            >
+              {statusFlags.openai
+                ? '✓ Saved on disk'
+                : statusFlags.openaiAdmin
+                  ? '⚠ Rejected by OpenAI (401) — paste sk-svcacct-… or sk-proj-…'
+                  : 'Not set'}
+            </span>
+          </span>
           <input
             type="password"
             className="text-input mono-input"
-            placeholder="sk-proj-… inference key"
+            placeholder={
+              statusFlags.openai
+                ? '•••••••••••••••• (Saved — leave blank to keep)'
+                : statusFlags.openaiAdmin
+                  ? 'Paste an active sk-svcacct-… or sk-proj-… key'
+                  : 'Paste OpenAI Service Account (sk-svcacct-…) or Project key…'
+            }
             value={openaiKey}
             onChange={(e) => setOpenaiKey(e.target.value)}
           />
         </label>
         <label className="field-label">
-          <span>ElevenLabs API Key {statusFlags.eleven ? '(Configured)' : '(Optional)'}</span>
+          <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span>ElevenLabs API Key</span>
+            <span
+              style={{
+                fontSize: '0.72rem',
+                fontFamily: 'var(--font-mono)',
+                color: statusFlags.eleven ? 'var(--verdigris)' : 'var(--text-muted)',
+              }}
+            >
+              {statusFlags.eleven ? '✓ Saved on disk' : 'Not set'}
+            </span>
+          </span>
           <input
             type="password"
             className="text-input mono-input"
-            placeholder="Optional legacy voice key…"
+            placeholder={
+              statusFlags.eleven
+                ? '•••••••••••••••• (Saved — leave blank to keep)'
+                : 'Paste ElevenLabs API key…'
+            }
             value={elevenKey}
             onChange={(e) => setElevenKey(e.target.value)}
           />
@@ -268,23 +353,13 @@ export function SettingsModal({ open, onClose, onSaved, onNotify }: SettingsModa
 
       <div className="field-grid">
         <label className="field-label">
-          <span>Local GPU TTS URL (`/v1/audio/speech`)</span>
+          <span>External Local TTS HTTP URL (Optional)</span>
           <input
             type="text"
             className="text-input mono-input"
             placeholder="http://127.0.0.1:8880/v1/audio/speech"
             value={localTtsUrl}
             onChange={(e) => setLocalTtsUrl(e.target.value)}
-          />
-        </label>
-        <label className="field-label">
-          <span>Local Reference-WAV Clone URL (Chatterbox / F5)</span>
-          <input
-            type="text"
-            className="text-input mono-input"
-            placeholder="http://127.0.0.1:8000/tts"
-            value={localCloneUrl}
-            onChange={(e) => setLocalCloneUrl(e.target.value)}
           />
         </label>
         <label className="field-label">

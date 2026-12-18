@@ -2,11 +2,34 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _read_windows_env_var(name: str) -> str:
+    """Read live User/Machine environment variable on Windows first so env edits apply without process restart."""
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            for root, subkey in (
+                (winreg.HKEY_CURRENT_USER, r"Environment"),
+                (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+            ):
+                try:
+                    with winreg.OpenKey(root, subkey) as k:
+                        raw, _ = winreg.QueryValueEx(k, name)
+                        if isinstance(raw, str) and raw.strip():
+                            return raw.strip()
+                except OSError:
+                    continue
+        except Exception:
+            pass
+    return os.environ.get(name, "").strip()
 
 
 class Settings(BaseSettings):
@@ -17,8 +40,8 @@ class Settings(BaseSettings):
     )
 
     # Paths — on spinwheel-pc defaults via .env to C:\neuroprint\obsidian-tyss and C:\neuroprint\tyss-media
-    vault_path: str = "/home/antigravity/tyss-vault-sample"
-    media_path: str = "/home/antigravity/tyss-media"
+    vault_path: str = r"C:\neuroprint\obsidian-tyss"
+    media_path: str = r"C:\neuroprint\tyss-media"
 
     # Cloud & Local API credentials / endpoints
     gemini_api_key: str = ""
@@ -27,8 +50,8 @@ class Settings(BaseSettings):
     elevenlabs_api_key: str = ""
 
     # Local GPU / LLM endpoints on spinwheel-pc
-    local_tts_http_url: str = ""  # e.g., http://127.0.0.1:8880/v1/audio/speech or Chatterbox server
-    local_clone_http_url: str = ""  # e.g., http://127.0.0.1:8000/tts (Chatterbox / F5-TTS ref-wav endpoint)
+    local_tts_http_url: str = ""
+    local_clone_http_url: str = ""
     local_llm_base_url: str = "http://127.0.0.1:11434/v1"
     local_llm_model: str = "qwen2.5:14b"
 
@@ -74,9 +97,22 @@ def get_runtime_settings_file(media_dir: Path) -> Path:
     return proj_dir / "runtime_settings.json"
 
 
+def _resolve_secret(overrides: dict[str, Any], field: str, env_names: tuple[str, ...], fallback: str) -> str:
+    ov = str(overrides.get(field) or "").strip()
+    if ov:
+        return ov
+    for env_name in env_names:
+        v = _read_windows_env_var(env_name)
+        if v:
+            return v
+    return (fallback or "").strip()
+
+
 def load_effective_settings() -> dict[str, Any]:
-    base_media = Path(os.environ.get("MEDIA_PATH", _BASE_SETTINGS.media_path)).expanduser()
-    base_vault = Path(os.environ.get("VAULT_PATH", _BASE_SETTINGS.vault_path)).expanduser()
+    base_media_str = _read_windows_env_var("MEDIA_PATH") or _BASE_SETTINGS.media_path
+    base_vault_str = _read_windows_env_var("VAULT_PATH") or _BASE_SETTINGS.vault_path
+    base_media = Path(base_media_str).expanduser()
+    base_vault = Path(base_vault_str).expanduser()
 
     overrides: dict[str, Any] = {}
     if base_media.exists() or not base_vault.exists():
@@ -91,32 +127,24 @@ def load_effective_settings() -> dict[str, Any]:
     media = Path(overrides.get("media_path") or base_media).expanduser()
     _validate_vault_media_separation(vault, media)
 
-    for sub in ("voices", "cache", "projects", "exports", "models", "project"):
+    for sub in ("voices", "cache", "projects", "exports", "models", "project", "ledgers", "timelines"):
         (media / sub).mkdir(parents=True, exist_ok=True)
 
     return {
         "vault_path": str(vault),
         "media_path": str(media),
-        "gemini_api_key": (
-            overrides.get("gemini_api_key")
-            or os.environ.get("GEMINI_API_KEY")
-            or _BASE_SETTINGS.gemini_api_key
-        ).strip(),
-        "anthropic_api_key": (
-            overrides.get("anthropic_api_key")
-            or os.environ.get("ANTHROPIC_API_KEY")
-            or _BASE_SETTINGS.anthropic_api_key
-        ).strip(),
-        "openai_api_key": (
-            overrides.get("openai_api_key")
-            or os.environ.get("OPENAI_API_KEY")
-            or _BASE_SETTINGS.openai_api_key
-        ).strip(),
-        "elevenlabs_api_key": (
-            overrides.get("elevenlabs_api_key")
-            or os.environ.get("ELEVENLABS_API_KEY")
-            or _BASE_SETTINGS.elevenlabs_api_key
-        ).strip(),
+        "gemini_api_key": _resolve_secret(
+            overrides, "gemini_api_key", ("GEMINI_API_KEY", "GOOGLE_API_KEY"), _BASE_SETTINGS.gemini_api_key
+        ),
+        "anthropic_api_key": _resolve_secret(
+            overrides, "anthropic_api_key", ("ANTHROPIC_API_KEY",), _BASE_SETTINGS.anthropic_api_key
+        ),
+        "openai_api_key": _resolve_secret(
+            overrides, "openai_api_key", ("OPENAI_API_KEY",), _BASE_SETTINGS.openai_api_key
+        ),
+        "elevenlabs_api_key": _resolve_secret(
+            overrides, "elevenlabs_api_key", ("ELEVENLABS_API_KEY",), _BASE_SETTINGS.elevenlabs_api_key
+        ),
         "local_tts_http_url": (
             overrides.get("local_tts_http_url") or _BASE_SETTINGS.local_tts_http_url
         ).strip(),

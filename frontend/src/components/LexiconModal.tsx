@@ -143,14 +143,23 @@ export function LexiconModal({ open, onClose, entries, onEntriesChanged, onNotif
                   style={{ width: '100%', padding: '4px 7px', fontSize: '0.79rem' }}
                   value={entry.phonetic}
                   onChange={(e) => {
+                    const val = e.target.value;
                     const updated = entries.map((x) =>
-                      x.id === entry.id ? { ...x, phonetic: e.target.value } : x
+                      x.id === entry.id ? { ...x, phonetic: val } : x
                     );
                     onEntriesChanged(updated);
                   }}
-                  onBlur={async () => {
-                    const res = await api.upsertLexicon(entry);
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.currentTarget.blur();
+                    }
+                  }}
+                  onBlur={async (e) => {
+                    const nextPhonetic = e.currentTarget.value.trim();
+                    if (!nextPhonetic) return;
+                    const res = await api.upsertLexicon({ ...entry, phonetic: nextPhonetic });
                     onEntriesChanged(res.entries);
+                    onNotify(`Saved phonetic '${nextPhonetic}' for ${entry.term}`);
                   }}
                 />
               </td>
