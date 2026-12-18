@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from typing import Any
 
 NARRATOR_DRY_ANCHORS: dict[str, dict[str, str]] = {
@@ -45,7 +46,7 @@ CLUSTER_LEXICONS: dict[str, tuple[str, ...]] = {
     "menace_threat": (
         "menac", "threat", "lethal", "cold", "icy", "venom", "purr", "silky", "velvet",
         "predator", "blade", "throat", "corpse", "kill", "slit", "kneel", "warn",
-        "dangerous", "deadly", "steel", "sinister", "sordid", "cruel",
+        "dangerous", "deadly", "steel", "sinister", "sordid", "cruel", "hiss",
     ),
     "anger_fury": (
         "angry", "anger", "fury", "furious", "rage", "snarl", "spit", "spat", "bark",
@@ -61,6 +62,7 @@ CLUSTER_LEXICONS: dict[str, tuple[str, ...]] = {
         "sardon", "sarcas", "wry", "wryly", "dry", "dryly", "mock", "mocking", "drawl",
         "scoff", "ironic", "irony", "sneer", "amused", "amusement", "theatric", "arch",
         "teas", "clever", "quip", "flippant", "smirk", "cynic",
+        "clipped", "curt", "terse", "defensive",
     ),
     "solemn_reverent": (
         "solemn", "reveren", "oath", "sacred", "liturg", "ritual", "pray", "prayer",
@@ -103,6 +105,20 @@ CLUSTER_ACTING_SUMMARY: dict[str, str] = {
 }
 
 
+# Limit boundary changes to known collisions. Preserve intentional stems. Avoid
+# matching "anger" inside "stranger", "rage" inside "courage", etc.
+@lru_cache(maxsize=256)
+def _cue_pattern(cue: str) -> re.Pattern[str]:
+    if cue not in {"shar", "arch", "raw", "shadow", "rage", "anger", "ache", "wept", "reveren", "curt", "hiss"}:
+        return re.compile(re.escape(cue))
+    end = r"(?!\w)" if cue in {"shar", "arch", "raw", "shadow", "curt"} else ""
+    return re.compile(r"(?<!\w)" + re.escape(cue) + end)
+
+
+def _has_cue(text: str, cue: str) -> bool:
+    return _cue_pattern(cue).search(text) is not None
+
+
 def _score_clusters(style_tag: str, clean_text: str, prev_context: str) -> dict[str, float]:
     s_low = (style_tag or "").lower()
     t_low = (clean_text or "").lower()
@@ -111,11 +127,11 @@ def _score_clusters(style_tag: str, clean_text: str, prev_context: str) -> dict[
     scores: dict[str, float] = {k: 0.0 for k in CLUSTER_LEXICONS}
     for cluster, kws in CLUSTER_LEXICONS.items():
         for kw in kws:
-            if kw in s_low:
+            if _has_cue(s_low, kw):
                 scores[cluster] += 2.6
-            if kw in t_low:
+            if _has_cue(t_low, kw):
                 scores[cluster] += 1.15
-            if p_low and kw in p_low:
+            if p_low and _has_cue(p_low, kw):
                 scores[cluster] += 0.35
 
     # Punctuation / prosodic cues on the spoken line itself
@@ -164,17 +180,20 @@ def select_contextual_affect_and_routing(
     # 1. NARRATOR 4-register emotional undertone routing
     if character_id == "narrator":
         comb = f"{style_tag} {clean_text}".lower()
-        act_hits = sum(1 for kw in NARRATOR_ACTION_KWS if kw in comb)
-        dread_hits = sum(1 for kw in NARRATOR_DREAD_KWS if kw in comb)
+        act_hits = sum(1 for kw in NARRATOR_ACTION_KWS if _has_cue(comb, kw))
+        dread_hits = sum(1 for kw in NARRATOR_DREAD_KWS if _has_cue(comb, kw))
 
-        kinetic_cues = ("urgent", "kinetic", "combat", "action", "panic", "hurry", "sprinted", "bolted", "lunged")
-        has_kinetic = act_hits >= 1 or any(k in comb for k in kinetic_cues)
+        kinetic_cues = (
+            "urgent", "kinetic", "combat", "action", "panic", "hurry",
+            "sprinted", "bolted", "lunged", "quicker", "quickening", "accelerate", "alarm",
+        )
+        has_kinetic = act_hits >= 1 or any(_has_cue(comb, k) for k in kinetic_cues)
 
         if has_kinetic and (act_hits >= 2 or best_cluster in ("anger_fury", "fear_panic")):
             n_reg = "urgent_action"
         elif best_cluster in ("grief_vulnerable", "tender_intimate") and best_score >= 1.6 and dread_hits < 2:
             n_reg = "somber_intimate"
-        elif dread_hits >= 2 or any(k in comb for k in ("forebod", "dread", "ominous", "suspense")) or (
+        elif dread_hits >= 2 or any(_has_cue(comb, k) for k in ("forebod", "dread", "ominous", "suspense")) or (
             best_cluster in ("menace_threat", "solemn_reverent") and best_score >= 1.8
         ):
             n_reg = "tense_dread"

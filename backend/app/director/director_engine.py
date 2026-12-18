@@ -692,6 +692,21 @@ def synthesize_director_utterance(
     return best_bundle
 
 
+def is_doni_spoken_dialogue_violation(speaker: str, clean_text: str) -> bool:
+    """
+    Canon & Performance Invariant (Book I Ch. 12 / Book II Ch. 1):
+    Doni lost speech prior to both books opening. Keep authored nonverbal grunts/sounds,
+    but NEVER voice lexical dialogue for Doni.
+    """
+    if (speaker or "").strip().upper() != "DONI":
+        return False
+    stripped = re.sub(r"\[[^\]]*\]|\*[^*]*\*", " ", clean_text or "")
+    words = [w.lower() for w in re.findall(r"[A-Za-z']+", stripped)]
+    nonverbal_tokens = {"mm", "mmm", "hm", "hmm", "hn", "hnn", "uh", "ugh", "ah", "oh", "eh", "grunt", "grunts"}
+    lexical = [w for w in words if w not in nonverbal_tokens]
+    return len(lexical) > 0
+
+
 def _synthesize_director_utterance_once(
     utt: dict[str, Any],
     settings: dict[str, Any],
@@ -710,6 +725,8 @@ def _synthesize_director_utterance_once(
 
     rp = utt["routing_plan"]
     engine = rp["engine"]
+    if is_doni_spoken_dialogue_violation(utt.get("speaker", ""), utt.get("clean_text", "")):
+        raise ValueError(f"Blocked post-injury spoken dialogue synthesis for DONI: {utt.get('clean_text')!r}")
     acting_dir = utt["intended_expression"]["interpretive"]["acting_direction"]
     spoken_pauses = utt.get("spoken_with_pauses") or utt["clean_text"]
     tagged_lex, applied_1 = lexicon.apply_to_text(spoken_pauses, provider=engine)
@@ -827,7 +844,8 @@ def _synthesize_director_utterance_once(
                 label_short = "Qwen3 PromoRef"
         else:
             is_var = bool(rp.get("is_variant"))
-            plist = [] if is_var else prototypes_by_char.get(cid, [])
+            explicit_clip_lock = str(rp.get("explicit_preferred_clip_id") or "").strip()
+            plist = [] if (is_var or explicit_clip_lock) else prototypes_by_char.get(cid, [])
             proto_id = rp.get("prototype_id")
             chosen_proto = next((p for p in plist if p.prototype_id == proto_id), None)
             if not chosen_proto and plist:
@@ -944,7 +962,7 @@ def infer_pilot_prototype_from_style(
     prototypes_by_char: dict[str, list[Any]] | None = None,
 ) -> str | None:
     """Context-aware mapping from [Style] tags, line semantics, and narrative context onto character prototypes."""
-    avail = (prototypes_by_char or {}).get(cid)
+    avail = (prototypes_by_char or PILOT_PROTOTYPES).get(cid)
     if avail:
         res = select_contextual_affect_and_routing(
             character_id=cid,
@@ -955,44 +973,6 @@ def infer_pilot_prototype_from_style(
         )
         if res.get("prototype_id"):
             return res["prototype_id"]
-    s = f"{style_str} {clean_text[:40]}".lower()
-    if cid == "astarion":
-        if any(k in s for k in ("menac", "purr", "silky", "low", "velvet", "threat", "predator", "whisper", "lean", "close")):
-            return "ast_velvet_menace"
-        if any(k in s for k in ("haunt", "raw", "trauma", "quiet", "hollow", "somber", "shaken", "grief", "vulnerable")):
-            return "ast_unmasked_trauma"
-        if any(k in s for k in ("bitter", "cynic", "disgust", "angry", "snarl", "spit", "resent", "scoff")):
-            return "ast_bitter_cynicism"
-        if any(k in s for k in ("honey", "plead", "urgent", "charm", "coax", "sweet", "flirt")):
-            return "ast_honeyed_entreaty"
-        if any(k in s for k in ("sardon", "sarcas", "wry", "mock", "dry", "drawl", "amused", "theatric", "teas")):
-            return "ast_sardonic_deflection"
-        return "ast_poised_baseline"
-
-    if cid == "shadowheart":
-        if any(k in s for k in ("menac", "cold", "icy", "threat", "sharp", "warning", "venom", "steel")):
-            return "sh_cool_menace"
-        if any(k in s for k in ("grief", "pain", "shock", "hurt", "broken", "fear", "haunt", "trembl", "distress")):
-            return "sh_raw_grief"
-        if any(k in s for k in ("warm", "soft", "gentle", "tender", "concern", "kind", "sympath", "wistful")):
-            return "sh_reluctant_warmth"
-        if any(k in s for k in ("sarcas", "dry", "biting", "deflect", "wry", "mock", "snide")):
-            return "sh_defensive_sarcasm"
-        if any(k in s for k in ("hush", "whisper", "vigilan", "tense", "urgent", "careful")):
-            return "sh_hushed_vigilance"
-        return "sh_guarded_neutral"
-
-    if cid == "laezel":
-        if any(k in s for k in ("low", "intimat", "quiet", "solemn", "grave", "reveren", "murmur")):
-            return "lae_low_intimate"
-        if any(k in s for k in ("threat", "snarl", "growl", "danger", "lethal", "warning", "furious", "rage")):
-            return "lae_imperious_threat"
-        if any(k in s for k in ("urgent", "bark", "shout", "combat", "strike", "command", "fierce")):
-            return "lae_urgent_combat"
-        if any(k in s for k in ("contempt", "scorn", "disgust", "mock", "sneer", "deris", "irritat")):
-            return "lae_wry_contempt"
-        return "lae_martial_protocol"
-
     return None
 
 
@@ -1113,16 +1093,20 @@ def build_director_script_from_audioscript(
             }
         else:
             n_mode = "explicit_internal_monologue" if bus == "fx_internal" else "spoken_dialogue"
-            rec_proto = None if is_var else (
+            pref_clip = mv.get("preferred_clip_id") or ("eb93e6e2d5fbdd" if cid == "eleah" else "")
+            # Preserve explicit user-locked single-reference approvals (e.g., Zevlor, Eleah) while letting
+            # multi-prototype companions route dynamically unless manually overridden per-utterance.
+            keep_locked_clip = bool(pref_clip and cid in {"zevlor", "eleah"})
+            rec_proto = None if (is_var or keep_locked_clip) else (
                 sem_route.get("prototype_id")
                 or infer_pilot_prototype_from_style(cid, style_str, clean_txt, prev_ctx, prototypes_by_char)
             )
             q_rule = resolve_qwen_conditioning_rule(rec_proto, policy)
-            pref_clip = mv.get("preferred_clip_id") or ("eb93e6e2d5fbdd" if cid == "eleah" else "")
             routing_plan = {
                 "engine": "qwen_clone",
                 "prototype_id": rec_proto,
                 "preferred_clip_id": pref_clip,
+                "explicit_preferred_clip_id": pref_clip if keep_locked_clip else "",
                 "clip_character_id": prof.get("clip_character_id", cid),
                 "is_variant": is_var,
                 "gain_trim_db": 0.0,

@@ -1379,6 +1379,28 @@ def api_list_affect_prototypes() -> dict[str, Any]:
     }
 
 
+class RoutePreviewReq(BaseModel):
+    character_id: str
+    style_tag: str = ""
+    clean_text: str = ""
+    prev_context: str = ""
+
+
+@app.post("/api/affect/route-preview")
+def api_route_preview(req: RoutePreviewReq) -> dict[str, Any]:
+    from app.affect.semantic_router import select_contextual_affect_and_routing
+
+    _, _, media, _, _, _ = _ctx()
+    protos = hydrate_pilot_prototypes(media).get(req.character_id)
+    return select_contextual_affect_and_routing(
+        character_id=req.character_id,
+        style_tag=req.style_tag,
+        clean_text=req.clean_text,
+        prev_context=req.prev_context,
+        available_prototypes=protos,
+    )
+
+
 @app.get("/api/experiments")
 def api_list_experiments() -> dict[str, Any]:
     _, _, media, _, _, _ = _ctx()

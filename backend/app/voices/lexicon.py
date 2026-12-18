@@ -37,6 +37,7 @@ QWEN_COMPACT_DEFAULTS: dict[str, str] = {
     "viconia_devir": "Viconia Deveer",
     "ancunin": "Ankooneen",
     "dekarios": "Dekarios",
+    "wyll": "Will",
     "jenevelle": "Jenevel",
     "eleah_lovari": "Elya Lovaree",
     "amakiir": "Amakeer",
@@ -362,6 +363,17 @@ DEFAULT_LEXICON_ENTRIES: list[dict[str, Any]] = [
         "enabled": True,
     },
     {
+        "id": "wyll",
+        "term": "Wyll",
+        "variants": [],
+        "phonetic": "Will",
+        "qwen_phonetic": "Will",
+        "ipa": "wɪl",
+        "category": "BG3 Canon",
+        "notes": "Wyll Ravengard ('Will', preventing Qwen 'Wile' diphthong).",
+        "enabled": True,
+    },
+    {
         "id": "jenevelle",
         "term": "Jenevelle",
         "variants": [],
@@ -386,7 +398,7 @@ DEFAULT_LEXICON_ENTRIES: list[dict[str, Any]] = [
     {
         "id": "amakiir",
         "term": "Amakiir",
-        "variants": [],
+        "variants": ["Amakiirs"],
         "phonetic": "amah-keer",
         "qwen_phonetic": "Amakeer",
         "ipa": "ˌɑːməˈkɪər",
@@ -566,7 +578,7 @@ class PronunciationLexicon:
                 def _repl(m: re.Match[str], rep: str = replacement) -> str:
                     raw_tok = m.group(0)
                     if raw_tok.lower().endswith("s") and not rep.lower().endswith("s"):
-                        if raw_tok.lower() in ("illithids", "crèches", "creches"):
+                        if raw_tok.lower() in ("illithids", "crèches", "creches", "amakiirs"):
                             return rep + ("es" if rep.endswith("sh") else "s")
                     return rep
 
